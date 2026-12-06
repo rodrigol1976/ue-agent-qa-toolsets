@@ -29,6 +29,10 @@ CONTROL_ACCUSED = [
     "import toolset_registry.sub",
     "import os, unreal",
     "def f():\n    import unreal",
+    'importlib.import_module("unreal")',
+    '__import__("unreal")',
+    'importlib.import_module("toolset_registry")',
+    '__import__("toolset_registry")',
 ]
 
 # Quase-acertos que a varredura NAO pode acusar (mesmo numero dos positivos).
@@ -43,7 +47,26 @@ CONTROL_CLEAN = [
     "import os\nimport json",
     "unreal = None",
     "from ue_agent_qa.core import access",
+    'importlib.import_module("unrealish")',
+    '__import__("toolset_registry_utils")',
+    'name = "unreal"\nimportlib.import_module(name)',
+    'print("unreal")',
 ]
+
+
+DYNAMIC_IMPORTS = frozenset({"import_module", "__import__"})
+
+
+def dynamic_import_names(call):
+    """Nome literal importado por `importlib.import_module("x")` ou `__import__("x")`."""
+    func = call.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    if name not in DYNAMIC_IMPORTS or not call.args:
+        return []
+    first = call.args[0]
+    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+        return [first.value]
+    return []  # nome em variavel: a varredura estatica nao resolve
 
 
 def forbidden_imports(source):
@@ -54,6 +77,8 @@ def forbidden_imports(source):
             names = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
             names = [node.module] if node.level == 0 and node.module else []
+        elif isinstance(node, ast.Call):
+            names = dynamic_import_names(node)
         else:
             continue
         found.extend(n for n in names if n.split(".")[0] in FORBIDDEN_ROOTS)
