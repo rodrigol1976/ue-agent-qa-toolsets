@@ -1,0 +1,9 @@
+Demo/Saved/
+Demo/Intermediate/
+Demo/DerivedDataCache/
+Demo/Binaries/
+Demo/Content/Developers/
+Demo/Content/Collections/
+__pycache__/
+.pytest_cache/
+.venv/
