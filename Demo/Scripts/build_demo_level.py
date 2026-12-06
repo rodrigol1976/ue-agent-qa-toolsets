@@ -3,7 +3,9 @@
 Runs inside the editor, with or without a window (``-run=pythonscript -script=<this
 file>``, PythonScriptCommandlet.cpp:20, or ``py <this file>`` in the editor Cmd).
 Rebuilds /Game/UEAgentQADemo from scratch on every run, and is atomic: on any failure it
-unloads the generated level, deletes /Game/UEAgentQADemo and ends with the error. Only
+deletes /Game/UEAgentQADemo and ends with the error. Only when the run has already created
+its own level does the cleanup first open a blank map, without saving, to unload that level;
+a failure before that (while building the materials) leaves the open level untouched. Only
 engine content is used (/Engine/BasicShapes and an /Engine/EngineMaterials texture); no
 third-party asset. Mesh actors are spawned by class and get their mesh afterwards: the
 spawn from a mesh object places no actor without RHI ("SpawnActorFromObject. No actor
@@ -98,9 +100,14 @@ def spawn_mesh(actors, label, shape, location, scale, folder, material):
     component.set_material(0, material)
 
 
-def discard_partial_content():
-    """Unload the generated level, then delete /Game/UEAgentQADemo: no partial content stays."""
-    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+def discard_partial_content(level_created):
+    """Delete /Game/UEAgentQADemo: no partial content stays.
+
+    Only if this run already created its own level, a blank map is opened first (without
+    saving) to unload it; otherwise the level that was open is left as it is.
+    """
+    if level_created:
+        unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
     if unreal.EditorAssetLibrary.does_directory_exist(ROOT):
         require(unreal.EditorAssetLibrary.delete_directory(ROOT), "delete_directory " + ROOT)
 
@@ -108,20 +115,22 @@ def discard_partial_content():
 def main():
     if unreal.EditorAssetLibrary.does_directory_exist(ROOT):
         require(unreal.EditorAssetLibrary.delete_directory(ROOT), "delete_directory " + ROOT)
+    progress = {"level_created": False}
     try:
-        build()
+        build(progress)
     except Exception:
-        discard_partial_content()
+        discard_partial_content(progress["level_created"])
         raise
 
 
-def build():
+def build(progress):
     materials = {
         "flat": new_material("M_QA_Flat", flat_base_color),
         "textured": new_material("M_QA_Textured", textured_base_color),
     }
     levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     require(levels.new_level(LEVEL, False), "new_level " + LEVEL)
+    progress["level_created"] = True
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     for label, shape, location, scale, folder, material_key in MESH_ACTORS:
         spawn_mesh(actors, label, shape, location, scale, folder, materials[material_key])
