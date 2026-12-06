@@ -2,8 +2,12 @@
 
 Runs inside the editor, with or without a window (``-run=pythonscript -script=<this
 file>``, PythonScriptCommandlet.cpp:20, or ``py <this file>`` in the editor Cmd).
-Rebuilds /Game/UEAgentQADemo from scratch on every run. Only engine content is used
-(/Engine/BasicShapes and an /Engine/EngineMaterials texture); no third-party asset.
+Rebuilds /Game/UEAgentQADemo from scratch on every run, and is atomic: on any failure it
+unloads the generated level, deletes /Game/UEAgentQADemo and ends with the error. Only
+engine content is used (/Engine/BasicShapes and an /Engine/EngineMaterials texture); no
+third-party asset. Mesh actors are spawned by class and get their mesh afterwards: the
+spawn from a mesh object places no actor without RHI ("SpawnActorFromObject. No actor
+was spawned.", EditorActorSubsystem.cpp:140-144).
 
 Engine APIs, with the UE 5.8 header line each call was read from:
 - AssetToolsHelpers.get_asset_tools: Developer/AssetTools/Public/IAssetTools.h:898
@@ -18,10 +22,11 @@ Engine APIs, with the UE 5.8 header line each call was read from:
 - unreal.get_editor_subsystem, as the engine uses it:
   Plugins/Experimental/Toolsets/EditorToolset/Content/Python/editor_toolset/toolsets/scene.py:484, 496
 - LevelEditorSubsystem.new_level, save_current_level: Editor/LevelEditor/Public/LevelEditorSubsystem.h:147, 174
-- EditorActorSubsystem.spawn_actor_from_object, spawn_actor_from_class:
-  Editor/UnrealEd/Public/Subsystems/EditorActorSubsystem.h:218, 228
+- EditorActorSubsystem.spawn_actor_from_class: Editor/UnrealEd/Public/Subsystems/EditorActorSubsystem.h:228
+- EditorLoadingAndSavingUtils.new_blank_map: Editor/UnrealEd/Public/FileHelpers.h:45
 - Actor.set_actor_scale3d, set_actor_label, set_folder_path: Runtime/Engine/Classes/GameFramework/Actor.h:1706, 2742, 2783
 - StaticMeshActor.static_mesh_component: Runtime/Engine/Classes/Engine/StaticMeshActor.h:26
+- StaticMeshComponent.set_static_mesh: Runtime/Engine/Classes/Components/StaticMeshComponent.h:450
 - DirectionalLight: Runtime/Engine/Classes/Engine/DirectionalLight.h:17
 - PrimitiveComponent.set_material: Runtime/Engine/Classes/Components/PrimitiveComponent.h:1600
 """
@@ -82,17 +87,35 @@ def textured_base_color(material):
 
 def spawn_mesh(actors, label, shape, location, scale, folder, material):
     mesh = require(unreal.EditorAssetLibrary.load_asset("/Engine/BasicShapes/" + shape), "load " + shape)
-    actor = require(actors.spawn_actor_from_object(mesh, unreal.Vector(*location)), "spawn " + label)
+    actor = require(actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(*location)),
+                    "spawn " + label)
     actor.set_actor_label(label)
     actor.set_actor_scale3d(unreal.Vector(*scale))
     if folder:
         actor.set_folder_path(folder)
-    actor.static_mesh_component.set_material(0, material)
+    component = actor.static_mesh_component
+    require(component.set_static_mesh(mesh), "set_static_mesh " + label)
+    component.set_material(0, material)
+
+
+def discard_partial_content():
+    """Unload the generated level, then delete /Game/UEAgentQADemo: no partial content stays."""
+    unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    if unreal.EditorAssetLibrary.does_directory_exist(ROOT):
+        require(unreal.EditorAssetLibrary.delete_directory(ROOT), "delete_directory " + ROOT)
 
 
 def main():
     if unreal.EditorAssetLibrary.does_directory_exist(ROOT):
         require(unreal.EditorAssetLibrary.delete_directory(ROOT), "delete_directory " + ROOT)
+    try:
+        build()
+    except Exception:
+        discard_partial_content()
+        raise
+
+
+def build():
     materials = {
         "flat": new_material("M_QA_Flat", flat_base_color),
         "textured": new_material("M_QA_Textured", textured_base_color),

@@ -9,3 +9,4 @@ All notable changes to this project are documented here. The format follows
 
 - Content-only plugin `UEAgentQAToolsets` with the pure core (`access`, `ids`, `native`), the native-tool port of the editor layer and the public CI that runs without the editor.
 - Demo project `Demo/UEAgentQADemo.uproject` with its engine config, the content generator `build_demo_level.py`, the native-tool probe `probe_native.py` and the editor test group `UEAgentQA.Editor` with the first editor-only tests.
+- Generated demo content `Demo/Content/UEAgentQADemo` (level `QADemo` and two materials), rebuilt headless and atomically by `build_demo_level.py`.
