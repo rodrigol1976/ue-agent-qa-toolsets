@@ -79,11 +79,11 @@ def enabled_plugins(descriptor):
     }
 
 
-_AUTOSTART_ON = re.compile(r"^\s*bAutoStartServer\s*=\s*(?:true|1)\s*$", re.IGNORECASE)
+_AUTOSTART_ON = re.compile(r"^\s*bAutoStartServer\s*=\s*(?:true|yes|on|1)\s*$", re.IGNORECASE)
 
 
 def enables_autostart(ini_text):
-    """Verdadeiro se alguma linha ativa do `.ini` liga `bAutoStartServer` (True, true, 1)."""
+    """Verdadeiro se alguma linha ativa do `.ini` liga `bAutoStartServer` (True, Yes, On, 1; sem caixa)."""
     return any(_AUTOSTART_ON.match(line) for line in ini_text.splitlines())
 
 
@@ -96,7 +96,7 @@ def versioned_ini_files():
     return sorted(found)
 
 
-# Textos que LIGAM o servidor: a regra tem de reprovar. Seis.
+# Textos que LIGAM o servidor: a regra tem de reprovar. Dez.
 AUTOSTART_ON = [
     "bAutoStartServer=True\n",
     "bAutoStartServer=true\n",
@@ -104,9 +104,14 @@ AUTOSTART_ON = [
     "bAutoStartServer = True\n",
     "[/Script/Example.ExampleSettings]\nbAutoStartServer=True\n",
     "[/Script/Example.ExampleSettings]\r\nbOther=False\r\nbAutoStartServer=True\r\n",
+    # O motor tambem liga com Yes (PropertyBool.cpp:389) e On (CString.cpp:131-133).
+    "bAutoStartServer=Yes\n",
+    "bAutoStartServer=yes\n",
+    "bAutoStartServer=On\n",
+    "bAutoStartServer=on\n",
 ]
 
-# Quase-acertos que NAO ligam o servidor: a regra tem de deixar passar. Seis.
+# Quase-acertos que NAO ligam o servidor: a regra tem de deixar passar. Dez.
 AUTOSTART_NEAR_MISS = [
     "bAutoStartServer=False\n",
     "; bAutoStartServer=True\n",
@@ -114,6 +119,10 @@ AUTOSTART_NEAR_MISS = [
     "bAutoStartServer=0\n",
     "bDisableAutoStartServer=True\n",
     "[/Script/Example.ExampleSettings]\nbAutoStartServer=False\nbOther=True\n",
+    "bAutoStartServer=No\n",
+    "bAutoStartServer=Off\n",
+    "bAutoStartServer=Yesterday\n",
+    "bAutoStartServer=Online\n",
 ]
 
 # (descritor, plugins habilitados esperados). Tres que habilitam, tres quase-acertos.
