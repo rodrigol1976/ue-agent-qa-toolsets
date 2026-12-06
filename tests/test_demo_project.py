@@ -78,11 +78,14 @@ def enabled_plugins(descriptor):
     }
 
 
-_AUTOSTART_ON = re.compile(r"^\s*bAutoStartServer\s*=\s*(?:true|yes|on|1)\s*$", re.IGNORECASE)
+_AUTOSTART_ON = re.compile(r"^\s*[+.]?bAutoStartServer\s*=\s*(?:true|yes|on|1)\s*$", re.IGNORECASE)
 
 
 def enables_autostart(ini_text):
-    """True if some active line of the `.ini` turns `bAutoStartServer` on (True, Yes, On, 1; any case)."""
+    """True if some active line of the `.ini` turns `bAutoStartServer` on (True, Yes, On, 1; any case).
+
+    An optional `+` or `.` prefix counts too; `-` (remove) does not.
+    """
     return any(_AUTOSTART_ON.match(line) for line in ini_text.splitlines())
 
 
@@ -95,7 +98,7 @@ def versioned_ini_files():
     return sorted(found)
 
 
-# Texts that TURN the server on: the rule must fail them. Ten.
+# Texts that TURN the server on: the rule must fail them. Twelve.
 AUTOSTART_ON = [
     "bAutoStartServer=True\n",
     "bAutoStartServer=true\n",
@@ -108,9 +111,13 @@ AUTOSTART_ON = [
     "bAutoStartServer=yes\n",
     "bAutoStartServer=On\n",
     "bAutoStartServer=on\n",
+    # The "+" and "." array-add prefixes count as turning it on: the rule does not
+    # rely on how the engine reads a prefixed scalar key.
+    "+bAutoStartServer=True\n",
+    ".bAutoStartServer=yes\n",
 ]
 
-# Near misses that do NOT turn the server on: the rule must let them pass. Ten.
+# Near misses that do NOT turn the server on: the rule must let them pass. Twelve.
 AUTOSTART_NEAR_MISS = [
     "bAutoStartServer=False\n",
     "; bAutoStartServer=True\n",
@@ -122,6 +129,8 @@ AUTOSTART_NEAR_MISS = [
     "bAutoStartServer=Off\n",
     "bAutoStartServer=Yesterday\n",
     "bAutoStartServer=Online\n",
+    "-bAutoStartServer=True\n",   # "-" removes the value
+    "+bAutoStartServer=False\n",
 ]
 
 # (descriptor, expected enabled plugins). Three that enable, three near misses.
