@@ -132,6 +132,19 @@ class ReturnValueEnvelopeTest(unittest.TestCase):
             "AutomationTestToolset.AutomationTestToolset.GetTestResults", str(caught.exception)
         )
 
+    # Quase-acertos do envelope: `returnValue` junto de outra chave nao e o envelope
+    # e volta como esta (dois, o mesmo numero dos dois desembrulhos acima, A-260).
+    def test_return_value_com_outra_chave_nao_e_desembrulhado(self):
+        cases = [
+            ('{"returnValue": "{\\"total\\": 0}", "error": ""}',
+             {"returnValue": '{"total": 0}', "error": ""}),
+            ('{"returnValue": {"total": 0}, "extra": 1}',
+             {"returnValue": {"total": 0}, "extra": 1}),
+        ]
+        for raw, expected in cases:
+            with self.subTest(valor=raw):
+                self.assertEqual(parse_result(result(value=raw), TOOLSET, TOOL), expected)
+
 
 if __name__ == "__main__":
     unittest.main()
