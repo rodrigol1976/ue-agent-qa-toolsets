@@ -53,6 +53,7 @@ GITIGNORE_LINES = (
     "Demo/Binaries/",
     "Demo/Content/Developers/",
     "Demo/Content/Collections/",
+    "Demo/Config/DefaultInput.ini",
 )
 
 
