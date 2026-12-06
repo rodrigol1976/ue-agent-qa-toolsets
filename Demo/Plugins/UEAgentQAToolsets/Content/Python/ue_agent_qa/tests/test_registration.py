@@ -1,19 +1,20 @@
-"""Aceite L2 do ticket 01 (parte 01b): a porta nativa responde no editor.
+"""L2 acceptance: the native port answers inside the editor.
 
-Roda SO no editor (grupo `UEAgentQA.Editor`, G2 do design :265-275): importa
-`unreal`, que nao existe fora dele. O `compileall` do G1 compila este arquivo
-sem importa-lo.
+Runs ONLY in the editor (group `UEAgentQA.Editor`): it imports `unreal`, which
+does not exist outside it. The local `compileall` check compiles this file
+without importing it.
 
-Contrato (ticket 01, matriz de testes; design :31; `toolsets/_native.py:15-24`):
-  - `toolset_registry` importa e `unreal.ToolsetRegistry.execute_tool` existe;
+Contract (`toolsets/_native.py`):
+  - `toolset_registry` imports and `unreal.ToolsetRegistry.execute_tool` exists;
   - `call_native('AutomationTestToolset.AutomationTestToolset', 'GetTestResults', {})`
-    volta sem levantar `NativeToolPending` (NV3) e devolve `dict` (NV1) com
-    `tests` lista e `passed`, `failed`, `skipped`, `total`, `duration` numeros.
+    comes back without raising `NativeToolPending` (the call completes
+    synchronously) and returns a `dict` with `tests` a list and `passed`,
+    `failed`, `skipped`, `total`, `duration` numbers.
 
-Nao afirmado de proposito: "total 0 sem rodada". `GetTestResults` descreve so a
-ultima rodada de automacao e este proprio teste roda dentro de uma; o "total 0
-sem rodada" fica para a sonda da R1, fora do editor em automacao. Aqui afirma-se
-a FORMA do resultado, nunca os valores.
+Deliberately not asserted: "total 0 without a run". `GetTestResults` describes
+only the last automation run, and this very test runs inside one; "total 0
+without a run" is left to the native-tool probe, outside an automation run.
+Here the SHAPE of the result is asserted, never the values.
 """
 import unittest
 
@@ -36,7 +37,7 @@ class RegistrationTest(unittest.TestCase):
         try:
             return call_native(TOOLSET, TOOL, {})
         except NativeToolPending as exc:
-            self.fail("GetTestResults devolveu resultado incompleto (NV3): %s" % exc)
+            self.fail("GetTestResults returned an incomplete result (the call did not complete synchronously): %s" % exc)
 
     def test_toolset_registry_module_imports(self):
         import toolset_registry
@@ -45,7 +46,7 @@ class RegistrationTest(unittest.TestCase):
 
     def test_registry_is_available_in_the_editor(self):
         registry = getattr(unreal, "ToolsetRegistry", None)
-        self.assertIsNotNone(registry, "unreal.ToolsetRegistry ausente")
+        self.assertIsNotNone(registry, "unreal.ToolsetRegistry missing")
         self.assertTrue(callable(getattr(registry, "execute_tool", None)))
 
     def test_get_test_results_comes_back_complete(self):
@@ -66,7 +67,7 @@ class RegistrationTest(unittest.TestCase):
         for key in NUMERIC_KEYS:
             with self.subTest(key=key):
                 self.assertIn(key, results)
-                self.assertTrue(is_number(results[key]), "%s nao e numero: %r" % (key, results[key]))
+                self.assertTrue(is_number(results[key]), "%s is not a number: %r" % (key, results[key]))
 
 
 if __name__ == "__main__":

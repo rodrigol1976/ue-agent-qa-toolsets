@@ -1,6 +1,6 @@
 """Probe the synchronous native tools and record what they really return.
 
-Runs inside the editor: ``py <this file>`` in the editor Cmd (R1, step 3) or without a
+Runs inside the editor: ``py <this file>`` in the editor Cmd console or without a
 window (``-run=pythonscript -script=<this file> -nullrhi``). Writes to
 ``<Saved>/UEAgentQA/probe/``: ``get_test_results.json``, ``camera_before.json``,
 ``capture_viewport.json`` (base64 stripped) and ``capture_viewport.png``,
@@ -9,11 +9,11 @@ window (``-run=pythonscript -script=<this file> -nullrhi``). Writes to
 after its call, so a crash keeps what came before. Every result is decoded by
 ``ue_agent_qa.core.native.parse_result``, which unwraps the ``returnValue`` envelope.
 
-Both captures pass ``captureTransform`` (NV2: the engine refuses the call without it).
+Both captures pass ``captureTransform`` (the engine refuses the call without it).
 Capture 1 uses the current camera from ``GetCameraTransform``; without a camera (no
 window) the literal error is recorded and ``FIXED_POSE`` is used. Capture 2 uses the
-same pose moved ``POSE_SHIFT_Z`` up, and the camera is read again afterwards. If R1
-left ``describe.json`` there, the key of ``CaptureTransform`` is read from it.
+same pose moved ``POSE_SHIFT_Z`` up, and the camera is read again afterwards. If a
+``describe.json`` was saved there beforehand, the key of ``CaptureTransform`` is read from it.
 
 Engine APIs, with the UE 5.8 line each call was read from:
 - ToolsetRegistry.execute_tool and the result's is_complete, value, error:
@@ -44,7 +44,7 @@ EDITOR_APP = "EditorToolset.EditorAppToolset"
 AUTOMATION = "AutomationTestToolset.AutomationTestToolset"
 PROBE_DIR = os.path.join(_paths.saved_dir(), "UEAgentQA", "probe")
 LONG_TEXT = 256
-CAPTURE_KEY = "captureTransform"  # the engine's own name for it (NV2)
+CAPTURE_KEY = "captureTransform"  # the engine's own name for it, from its error text
 # Pose used when there is no level camera: 8 m behind the origin, 3 m up, looking down 15 degrees.
 FIXED_POSE = {
     "location": {"x": -800.0, "y": 0.0, "z": 300.0},
@@ -107,7 +107,7 @@ def call(name, toolset, tool, payload):
 
 
 def capture_key():
-    """Key of CaptureTransform and where it came from: R1's describe.json, else the engine's name."""
+    """Key of CaptureTransform and where it came from: a saved describe.json, else the engine's name."""
     path = os.path.join(PROBE_DIR, "describe.json")
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as handle:
@@ -115,7 +115,7 @@ def capture_key():
         for candidate in ("captureTransform", "CaptureTransform", "capture_transform"):
             if '"%s"' % candidate in text:
                 return candidate, "describe.json"
-    return CAPTURE_KEY, "default (NV2 error text)"
+    return CAPTURE_KEY, "default (engine error text)"
 
 
 def shifted(pose):
@@ -136,7 +136,7 @@ def outcome(record):
 
 
 def toolset_image():
-    """Whether Python can build an unreal.ToolsetImage (NV10)."""
+    """Whether Python can build an unreal.ToolsetImage."""
     found = {}
     for label, build in (
             ("no_args", lambda: unreal.ToolsetImage()),

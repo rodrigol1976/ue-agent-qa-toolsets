@@ -1,19 +1,19 @@
-"""Aceite L1 do ticket 01 (parte 01a), criterio 5: nada do chamador vira caminho.
+"""L1 acceptance: nothing that comes from the caller becomes a path unchecked.
 
-Contrato fixado (design-v0.1.md:118-120, regra 9):
-  - `validate_name(v)`    aceita `^[a-z0-9][a-z0-9_-]{0,63}$`;
-  - `validate_run_id(v)`  aceita `^[0-9]{8}T[0-9]{6}Z(-[a-z0-9_-]{1,32})?$`;
-  - `validate_label(v)`   aceita ate 32 caracteres, o mesmo limite e o mesmo
-    alfabeto (`[a-z0-9_-]`) do sufixo do run_id [NV: alfabeto do label inferido
-    do sufixo, design-v0.1.md:119 e :471];
-  - valido: devolve o proprio valor, sem alterar; invalido: `ValueError`;
-  - tipo errado (None, 1, bytes, lista): `ValueError` OU `TypeError` (escolha
-    deste teste: aceitar os dois; o que nao pode e devolver sucesso, por
-    exemplo coagindo `1` para `"1"`).
+Fixed contract:
+  - `validate_name(v)`    accepts `^[a-z0-9][a-z0-9_-]{0,63}$`;
+  - `validate_run_id(v)`  accepts `^[0-9]{8}T[0-9]{6}Z(-[a-z0-9_-]{1,32})?$`;
+  - `validate_label(v)`   accepts up to 32 characters, the same limit and the same
+    alphabet (`[a-z0-9_-]`) as the run_id suffix (the label alphabet is inferred
+    from the suffix and not yet confirmed);
+  - valid: returns the value itself, unchanged; invalid: `ValueError`;
+  - wrong type (None, 1, bytes, list): `ValueError` OR `TypeError` (this test's
+    choice: accept both; what must never happen is a success, for instance
+    coercing `1` into `"1"`).
 
-A regra e de TEXTO INTEIRO: `demo_front\\n` (quebra de linha no fim) e recusado;
-em Python `$` casa antes do `\\n` final, entao o teste precisa dele.
-Positivos e negativos perto da borda em numero igual por validador (A-260).
+The rule is WHOLE TEXT: `demo_front\\n` (a trailing newline) is refused;
+in Python `$` matches before the final `\\n`, so the test needs it.
+Positives and near-the-edge negatives in equal number per validator.
 """
 import unittest
 
@@ -40,15 +40,15 @@ RUN_ID_OK = [
     STAMP + "-run_2-b",
 ]
 RUN_ID_BAD = [
-    "20261206T150000",            # sem o Z
-    STAMP + "\n",                 # quebra de linha final
-    STAMP + "-",                  # separador sem sufixo
-    STAMP + "-" + "a" * 33,       # sufixo de 33
-    "20261206T150000z",           # z minusculo
-    STAMP + "-A",                 # sufixo em maiuscula
+    "20261206T150000",            # no Z
+    STAMP + "\n",                 # trailing newline
+    STAMP + "-",                  # separator without a suffix
+    STAMP + "-" + "a" * 33,       # 33-character suffix
+    "20261206T150000z",           # lower-case z
+    STAMP + "-A",                 # upper-case suffix
     "",
-    "٢٠٢٦١٢٠٦T150000Z",  # digitos arabe-indicos
-    "../" + STAMP,                # caminho
+    "٢٠٢٦١٢٠٦T150000Z",  # Arabic-Indic digits
+    "../" + STAMP,                # path
 ]
 
 LABEL_OK = [
@@ -62,30 +62,30 @@ WRONG_TYPES = [None, 1, b"demo", ["demo"]]
 
 
 class _ValidatorCases:
-    """Mixin (nao e TestCase: so as tres classes abaixo sao coletadas, nunca uma base vazia)."""
+    """Mixin (not a TestCase: only the three classes below are collected, never an empty base)."""
 
     validator = None
     ok = ()
     bad = ()
 
-    def test_valido_devolve_o_proprio_valor(self):
+    def test_valid_returns_the_value_itself(self):
         for value in self.ok:
-            with self.subTest(valor=value):
+            with self.subTest(value=value):
                 self.assertEqual(type(self).validator(value), value)
 
-    def test_invalido_levanta_value_error(self):
+    def test_invalid_raises_value_error(self):
         for value in self.bad:
-            with self.subTest(valor=value):
+            with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     type(self).validator(value)
 
-    def test_tipo_errado_levanta_e_nunca_devolve_sucesso(self):
+    def test_wrong_type_raises_and_never_returns_success(self):
         for value in WRONG_TYPES:
-            with self.subTest(valor=value):
+            with self.subTest(value=value):
                 with self.assertRaises((ValueError, TypeError)):
                     type(self).validator(value)
 
-    def test_positivos_e_negativos_em_numero_igual(self):
+    def test_positives_and_negatives_in_equal_number(self):
         self.assertEqual(len(self.ok), len(self.bad))
 
 
