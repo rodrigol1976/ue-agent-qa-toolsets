@@ -109,5 +109,29 @@ class ParseResultTest(unittest.TestCase):
         self.assertEqual(accepted, len(REJECTED))
 
 
+# Envelope real do execute_tool (sonda sem interface, Demo/Saved/UEAgentQA/probe/
+# get_test_results.json): `value` e texto JSON de {"returnValue": "<texto JSON>"}.
+INNER = {"tests": [], "passed": 0, "failed": 0, "skipped": 0, "total": 0, "duration": 0}
+INNER_TEXT = '{"tests": [], "passed": 0, "failed": 0, "skipped": 0, "total": 0, "duration": 0}'
+
+
+class ReturnValueEnvelopeTest(unittest.TestCase):
+    def test_return_value_com_texto_json_devolve_o_objeto_de_dentro(self):
+        raw = json.dumps({"returnValue": INNER_TEXT})
+        self.assertEqual(parse_result(result(value=raw), TOOLSET, TOOL), INNER)
+
+    def test_return_value_ja_objeto_devolve_o_objeto(self):
+        raw = '{"returnValue": {"tests": [], "total": 0}}'
+        self.assertEqual(parse_result(result(value=raw), TOOLSET, TOOL), {"tests": [], "total": 0})
+
+    def test_return_value_com_texto_que_nao_e_json_levanta_native_tool_error(self):
+        raw = '{"returnValue": "{nao json"}'
+        with self.assertRaises(NativeToolError) as caught:
+            parse_result(result(value=raw), "AutomationTestToolset.AutomationTestToolset", "GetTestResults")
+        self.assertIn(
+            "AutomationTestToolset.AutomationTestToolset.GetTestResults", str(caught.exception)
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

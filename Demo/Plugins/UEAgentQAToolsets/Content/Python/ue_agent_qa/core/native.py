@@ -18,6 +18,8 @@ def parse_result(result, toolset, tool):
     """Return the decoded JSON of a completed native tool result.
 
     A JSON string that holds JSON text (an ``FString`` return) is decoded once more.
+    The ``execute_tool`` envelope, an object whose only key is ``returnValue``, is
+    unwrapped, and its value is decoded once more when it is JSON text.
 
     Raises:
         NativeToolPending: ``result.is_complete`` is false.
@@ -32,6 +34,10 @@ def parse_result(result, toolset, tool):
     decoded = _loads(result.value, where)
     if isinstance(decoded, str):
         decoded = _loads(decoded, where)
+    if isinstance(decoded, dict) and list(decoded) == ["returnValue"]:
+        decoded = decoded["returnValue"]
+        if isinstance(decoded, str):
+            decoded = _loads(decoded, where)
     return decoded
 
 
