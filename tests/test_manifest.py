@@ -86,7 +86,7 @@ class ManifestTest(unittest.TestCase):
         ("engine.version", "", "out_of_range"), ("engine.version", "x" * 129, "out_of_range"),
         ("engine.version", 5, "bad_type"), ("host.os", "", "out_of_range"), ("host.os", "x" * 65, "out_of_range"),
         ("engine.version", "5.8\n0", "bad_format"), ("engine.version", "5.8\x00", "bad_format"),
-        ("host.os", "Dar\twin", "bad_format"), ("host.os", "Darwin​", "bad_format"),
+        ("host.os", "Dar\twin", "bad_format"), ("host.os", "Darwin\u200b", "bad_format"),
         ("tool.version", "0.1.0\n", "bad_format"), ("command", "x", "bad_type"),
         ("command.toolset", "other.Toolset", "bad_format"), ("command.tool", "delete_all", "bad_format"),
         ("command.arguments", [], "bad_type"), (ARGS + "name", "Bad Name", "bad_format"),
