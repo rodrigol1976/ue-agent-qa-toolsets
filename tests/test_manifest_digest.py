@@ -79,6 +79,16 @@ class SourceDigestTest(unittest.TestCase):
             with self.subTest(entries=entries):
                 refused(self, "inconsistent", "source", m.source_digest, entries)
 
+    def test_a_path_that_is_not_text_is_bad_type(self):
+        for path in (None, b"a.py", 5, ["a.py"]):
+            with self.subTest(path=path):
+                refused(self, "bad_type", "source", m.source_digest, [(path, A)])
+
+    def test_a_bad_sha_is_refused_even_on_a_discarded_path(self):
+        for path in ("pkg/__pycache__/x.py", "ue_agent_qa/tests/x.py", "notes.txt"):
+            with self.subTest(path=path):
+                refused(self, "bad_format", "source", m.source_digest, [(path, "g" * 64)])
+
 
 class ResultDigestTest(unittest.TestCase):
     VERDICT = {"verdict": "fail", "reason": "", "metrics": {"max_delta": 130, "changed_pixels": 5, "changed_ratio": 0.25}}
@@ -130,7 +140,7 @@ class ResolveGitHeadTest(unittest.TestCase):
         return m.resolve_git_head(head, read_ref), calls
 
     def test_resolution_and_the_names_it_asks_for(self):
-        packed = "\n".join(["# pack-refs with: peeled fully-peeled sorted", "# " + H9 + " refs/heads/main", "",
+        packed = "\n".join(["# pack-refs with: peeled fully-peeled sorted", "#" + H9 + " refs/heads/main", "",
                             H2 + " refs/tags/v1", "^" + H3 + " refs/heads/main", H4 + " refs/heads/main-old",
                             H1 + " refs/heads/main", ""])
         head, main, both = "ref: refs/heads/main\n", ["refs/heads/main"], ["refs/heads/main", "packed-refs"]
