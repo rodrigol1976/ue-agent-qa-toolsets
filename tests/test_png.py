@@ -90,6 +90,16 @@ class FilterTests(PngCase):
         self.assertDecodes(one, 40, 30, source)
         self.assertDecodes(seven, 40, 30, source)
 
+    def test_paeth_ties_go_to_a_then_b(self):
+        # by hand, row 1 pixel 1 (a left, b above, c upper left; p = a + b - c):
+        # channel 0: c=1, b=0, a=3, p=2, pa=1, pb=2, pc=1, the tie pa=pc gives a: 10+3=13;
+        # channel 1: c=1, b=3, a=0, p=2, pa=2, pb=1, pc=1, the tie pb=pc gives b: 20+3=23;
+        # channel 2 is all zeros: 30+0=30. Row 1 pixel 0 uses b only: 2+1=3, 255+1=0, 0+0=0
+        raw = bytes([0, 1, 1, 0, 0, 3, 0, 4, 2, 255, 0, 10, 20, 30])
+        data = pngfactory.png_with_idat(2, 2, zlib.compress(raw, 6), color_type=2)
+        self.assertDecodes(data, 2, 2, bytes([1, 1, 0, 255, 0, 3, 0, 255,
+                                              3, 0, 0, 255, 13, 23, 30, 255]))
+
 
 class RefusalTests(PngCase):
     """Each refusal pairs a near miss that decodes with the file that must not."""
