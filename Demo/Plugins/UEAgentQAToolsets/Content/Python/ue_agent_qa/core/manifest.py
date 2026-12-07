@@ -125,9 +125,11 @@ def validate_manifest(obj):
     """Return the canonical form of ``obj`` (``files`` as a ``list``) or raise ``ManifestError``.
 
     Every key is required (``determinism`` may be ``None``) and an unknown key at any level is
-    refused.
+    refused. Once every field is valid, the cross rules tie the result, the file roles and the
+    ``determinism`` block to the tool.
     """
     manifest = _MANIFEST(obj, None)
+    _check_cross_rules(manifest)
     return manifest
 
 
@@ -160,6 +162,37 @@ def loads_manifest(data):
     except (ValueError, RecursionError):
         raise ManifestError("bad_format", None) from None
     return validate_manifest(parsed)
+
+
+def _check_cross_rules(manifest):
+    tool, files, determinism = manifest["command"]["tool"], manifest["files"], manifest["determinism"]
+    status, reason = manifest["result"]["status"], manifest["result"]["reason"]
+    if status not in _TOOL_STATUSES[tool]:
+        raise ManifestError("inconsistent", "result.status")
+    if (reason != "") != (status == "incomparable"):
+        raise ManifestError("inconsistent", "result.reason")
+    if tool == "save_baseline":
+        required = allowed = {"baseline", "baseline_sidecar"}
+    else:
+        diff = set() if status == "incomparable" else {"diff"}
+        capture = set() if reason == "capture_failed" else {"capture", "capture_sidecar"}
+        required = {"baseline", "baseline_sidecar", "verdict"} | capture | diff
+        allowed = set(ROLES) - {"diff"} | diff
+    seen = set()
+    for index, item in enumerate(files):
+        pair = (item["location"], item["name"])
+        for key, wrong in (("role", item["role"] not in allowed),
+                           ("location", item["location"] != _HOME[item["role"]]), ("name", pair in seen)):
+            if wrong:
+                raise ManifestError("inconsistent", "files.%d.%s" % (index, key))
+        seen.add(pair)
+    if not required <= {item["role"] for item in files}:
+        raise ManifestError("inconsistent", "files")
+    if determinism is not None and tool == "save_baseline":
+        raise ManifestError("inconsistent", "determinism")
+    if determinism is not None and determinism["equal"] != (
+            determinism["previous_result_sha256"] == determinism["result_sha256"]):
+        raise ManifestError("inconsistent", "determinism.equal")
 
 
 def _sha256(value, field):
@@ -273,6 +306,9 @@ def _command(value, field):
     return command
 
 
+_HOME = {"baseline": "baselines", "baseline_sidecar": "baselines", "capture": "run", "capture_sidecar": "run",
+         "diff": "run", "verdict": "run"}
+_TOOL_STATUSES = {"save_baseline": ("saved",), "compare_to_baseline": ("pass", "fail", "incomparable")}
 _ARGUMENTS = {
     "save_baseline": _object(name=_name, overwrite=_bool),
     "compare_to_baseline": _object(name=_name, max_changed_ratio=_number(0, 1, (int, float)),

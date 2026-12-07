@@ -14,6 +14,7 @@ from ue_agent_qa.core import manifest as m
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "manifest")
 SAVE, PASS, DELETE, ARGS = "save_baseline_valid.json", "compare_pass_valid.json", object(), "command.arguments."
+ROLES = ("baseline", "baseline_sidecar", "capture", "capture_sidecar", "diff", "verdict")
 A, B = "a" * 64, "b" * 64
 EDGE = "a" + "b" * 122  # with ".json" the longest name the pattern takes (128), with ".png" 127 at most
 
@@ -147,7 +148,8 @@ class ManifestTest(unittest.TestCase):
 
     def test_invalid_fixtures_are_refused_with_the_right_code(self):
         rows = (("invalid_unknown_key.json", "unknown_key", None, None),
-                ("invalid_schema_version_bool.json", "bad_type", "schema_version", None))
+                ("invalid_schema_version_bool.json", "bad_type", "schema_version", None),
+                ("invalid_baseline_in_run.json", "inconsistent", None, ("files",)))
         for name, code, field, roots in rows:
             with self.subTest(name):
                 err = self.assertRefused(fixture_bytes(name), code, field, roots, call=m.loads_manifest)
@@ -162,7 +164,8 @@ class ManifestTest(unittest.TestCase):
 
     def test_build_refuses_through_the_validation(self):
         rows = [("run_id", "bad", "bad_format", "run_id"), ("tool", "nope", "bad_format", "command.tool"),
-                ("tool_version", "1.0", "bad_format", "tool.version"), ("host_os", "", "out_of_range", "host.os")]
+                ("tool_version", "1.0", "bad_format", "tool.version"), ("host_os", "", "out_of_range", "host.os"),
+                ("status", "pass", "inconsistent", "result")]
         for key, value, code, field in rows:
             with self.subTest(key=key):
                 self.assertRefused({key: value}, code, roots=(field,), call=lambda kw: build(valid(SAVE), **kw))
@@ -222,6 +225,31 @@ class ManifestTest(unittest.TestCase):
         for base, key in ((SAVE, "max_changed_ratio"), (SAVE, "pixel_tolerance"), (PASS, "overwrite")):
             with self.subTest(key=key):
                 self.assertRefused(mutated(valid(base), ARGS + key, 1), "unknown_key")
+
+    def test_cross_rules_are_inconsistent(self):
+        save, comp = valid(SAVE), valid(PASS)
+        cases = [(mutated(save, "files.0.location", "run"), "files"), (mutated(save, "files.1.location", "run"), "files"),
+                 (mutated(save, "files.0"), "files"), (mutated(save, "files.1"), "files"),
+                 (dict(save, files=save["files"] + extra(1)), "files"),
+                 (mutated(save, "files.1.name", save["files"][0]["name"]), "files"),
+                 (mutated(save, "result.status", "pass"), ("result", "files")),
+                 (mutated(save, "result.status", "fail"), ("result", "files")),
+                 (mutated(save, "result.reason", "size_mismatch"), "result"),
+                 (mutated(save, "determinism", comp["determinism"]), "determinism"),
+                 (mutated(comp, "files.5.location", "baselines"), "files"), (mutated(comp, "files.0.location", "run"), "files"),
+                 (mutated(comp, "files.2.name", comp["files"][5]["name"]), "files"),
+                 (compare("saved"), ("result", "files")), (compare("pass", "size_mismatch"), "result"),
+                 (compare("fail", "map_mismatch"), "result"), (compare("incomparable", "", ("diff",)), "result"),
+                 (compare("incomparable", "size_mismatch"), ("files", "result")), (compare("fail", "", ("diff",)), "files"),
+                 (compare("incomparable", "size_mismatch", ("diff", "capture")), "files"),
+                 (compare("incomparable", "size_mismatch", ("diff", "capture_sidecar")), "files"),
+                 (compare("incomparable", "capture_failed", ("capture", "capture_sidecar")), ("files", "result"))]
+        cases += [(compare("pass", "", (role,)), "files") for role in ROLES]
+        for i, (data, root) in enumerate(cases):
+            with self.subTest(case=i):
+                self.assertRefused(data, "inconsistent", roots=(root,) if isinstance(root, str) else root)
+        self.assertRefused(mutated(comp, "determinism.equal", False), "inconsistent", "determinism.equal")
+        self.assertRefused(mutated(comp, "determinism.result_sha256", B), "inconsistent", "determinism.equal")
 
     def test_boundaries_and_every_status_are_accepted(self):
         save, comp = valid(SAVE), valid(PASS)
