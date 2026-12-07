@@ -82,6 +82,9 @@ def _check(baseline, capture, pixel_tolerance):
     if not is_int or not 0 <= pixel_tolerance <= 255:
         raise VisualError("pixel_tolerance must be an int from 0 to 255")
     for name, image in (("baseline", baseline), ("capture", capture)):
+        if not all(isinstance(side, int) and type(side) is not bool and side >= 1
+                   for side in (image.width, image.height)):
+            raise VisualError("%s width and height must be ints of at least 1" % name)
         if len(image.pixels) != image.width * image.height * 4:
             raise VisualError("%s pixels must hold width*height*4 bytes" % name)
 

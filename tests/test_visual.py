@@ -256,6 +256,20 @@ class ValidationTests(VisualCase):
             with self.subTest(size=size):
                 self.assertEqual(self.compare(solid(*size), solid(*size))["verdict"], "pass")
 
+    def test_image_sides_must_be_ints_of_at_least_one(self):
+        for bad in (Image(0, 0, b""), Image(-1, -1, b"\x00" * 4), Image(True, True, b"\x00" * 4)):
+            for name in ("baseline", "capture"):
+                pair = (bad, bad) if name == "baseline" else (solid(1, 1), bad)
+                for call in (self.compare, self.visual.diff_image):
+                    with self.subTest(sides=bad[:2], image=name, call=call.__name__):
+                        with self.assertRaises(self.visual.VisualError) as ctx:
+                            call(*pair)
+                        self.assertIn(name, str(ctx.exception))
+                        self.assertNotIn("-1", str(ctx.exception))
+        near = Image(1, 1, b"\x00" * 4)
+        self.assertEqual(self.compare(near, near)["verdict"], "pass")
+        self.assertEqual(self.visual.diff_image(near, near), Image(1, 1, b"\x00\x00\x00\xff"))
+
 
 class DiffImageTests(VisualCase):
     def setUp(self):
