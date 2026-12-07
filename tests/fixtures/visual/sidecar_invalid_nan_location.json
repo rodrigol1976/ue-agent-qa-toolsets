@@ -1,0 +1,25 @@
+{
+  "camera": "viewport",
+  "captured_at": "2026-12-07T09:30:00Z",
+  "git_commit": null,
+  "image": "../UEAgentQA/baselines/qa_demo.png",
+  "label": "qa_demo",
+  "location": [
+    NaN,
+    -250.5,
+    180.0
+  ],
+  "map": "DemoMap",
+  "provenance": [],
+  "quality": {},
+  "resolution": [
+    2331,
+    947
+  ],
+  "rotation": [
+    -15.0,
+    90.0,
+    0.0
+  ],
+  "version": 1
+}
