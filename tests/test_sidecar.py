@@ -209,7 +209,7 @@ class FieldTests(SidecarCase):
                  ("label", "secret-text-" + "x" * 500, "secret-text-"),
                  ("image", "/secret_dir/x.png", "secret_dir"),
                  ("location", [1, 2, 7391.5, 4], "7391"), ("rotation", [1, 2, "secret-text"], "secret-text"),
-                 ("resolution", [7391, 1], "7391"), ("quality", {"secret_key": 1.5}, "secret_key"),
+                 ("resolution", [73910, 1], "7391"), ("quality", {"secret_key": 1.5}, "secret_key"),
                  ("quality", {"k": "secret-text"}, "secret-text"),
                  ("provenance", ["secret-text"], "secret-text"),
                  ("git_commit", "secret-text-" + "g" * 60, "secret-text")]
