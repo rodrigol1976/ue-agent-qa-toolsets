@@ -3,8 +3,8 @@
 Fixed contract (`ue_agent_qa.core.png`):
   - `PngError` subclasses `ValueError`. Its message is English and names the cause
     with one of: `palette`, `16-bit`, `grayscale`, `interlaced`, `CRC`, `too large`,
-    `signature`, `truncated`, `filter`, `below 1`, `inflates past` (the test checks
-    the word, not the sentence);
+    `signature`, `truncated`, `filter`, `below 1`, `inflates past`, `critical` (the
+    test checks the word, not the sentence);
   - `decode_png(data: bytes) -> Image`, `Image` a NamedTuple `(width, height, pixels)`;
     `pixels` is RGBA8, row by row, `width*height*4` bytes; RGB (colour type 2) comes
     out expanded with alpha 255; 8-bit depth, colour types 2 and 6, no interlace;
@@ -192,9 +192,27 @@ class RefusalTests(PngCase):
         self.assertRefused(pngfactory.png_with_idat(4, 4, zlib.compress(raw, 6)[:-4]), "truncated")
         self.assertRefused(pngfactory.png_with_idat(4, 4, zlib.compress(raw, 0)[:40]), "truncated")
 
+    def test_unknown_critical_chunk_is_refused(self):
+        # the first letter of the type marks a chunk ancillary (lower case) or critical
+        pixels = pngfactory.default_pixels(4, 4, 4)
+        self.assertDecodes(with_chunk(self.good(), b"abCD"), 4, 4, pixels)
+        self.assertRefused(with_chunk(self.good(), b"ABCD"), "critical")
+
+    def test_repeated_ihdr_is_refused(self):
+        data, pixels = self.good(), pngfactory.default_pixels(4, 4, 4)
+        ihdr = data[16:29]  # the 13 data bytes of the first IHDR
+        self.assertDecodes(with_chunk(data, b"iHDR", ihdr), 4, 4, pixels)
+        self.assertRefused(with_chunk(data, b"IHDR", ihdr), "critical")
+
 
 def png_with_stream(width, height, stream):
     return pngfactory.png_with_idat(width, height, zlib.compress(stream, 6))
+
+
+def with_chunk(data, chunk_type, payload=b""):
+    """``data`` with one more chunk, CRC valid, right after the IHDR (it ends at byte 33)."""
+    chunk = struct.pack(">I", len(payload)) + chunk_type + payload
+    return data[:33] + chunk + struct.pack(">I", zlib.crc32(chunk_type + payload)) + data[33:]
 
 
 class DimensionTests(PngCase):

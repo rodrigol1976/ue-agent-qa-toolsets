@@ -54,7 +54,13 @@ def decode_png(data):
         ">IIBBBBB", ihdr)
     check_dimensions(width, height)
     _check_format(depth, color_type, compression, filter_method, interlace)
-    stream = b"".join(payload for chunk_type, payload in chunks if chunk_type == b"IDAT")
+    idat = []
+    for chunk_type, payload in chunks:
+        if chunk_type == b"IDAT":
+            idat.append(payload)
+        elif chunk_type[0] & 0x20 == 0 and chunk_type not in (b"PLTE", b"IEND"):
+            raise PngError("unknown or repeated critical chunk %r" % (chunk_type,))
+    stream = b"".join(idat)
     bpp = 4 if color_type == 6 else 3
     raw = _inflate(stream, height * (1 + width * bpp))
     pixels = _unfilter(raw, width * bpp, height, bpp)
