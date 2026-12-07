@@ -1,0 +1,231 @@
+"""L1 acceptance: PNG decoding with the standard library only (zlib, struct and typing).
+
+Fixed contract (`ue_agent_qa.core.png`):
+  - `PngError` subclasses `ValueError`. Its message is English and names the cause
+    with one of: `palette`, `16-bit`, `grayscale`, `interlaced`, `CRC`, `too large`,
+    `signature`, `truncated`, `filter`, `below 1`, `inflates past` (the test checks
+    the word, not the sentence);
+  - `decode_png(data: bytes) -> Image`, `Image` a NamedTuple `(width, height, pixels)`;
+    `pixels` is RGBA8, row by row, `width*height*4` bytes; RGB (colour type 2) comes
+    out expanded with alpha 255; 8-bit depth, colour types 2 and 6, no interlace;
+  - `check_dimensions(width, height) -> None`: raises `PngError` if a side is < 1 or
+    > 16384, or if `width*height*4` is above 268,435,456 bytes (256 MiB); `decode_png`
+    calls it right after the IHDR, before inflating, so the cap is proved here with a
+    forged IHDR and a tiny IDAT, never with a big image.
+
+`pngfactory.py` builds the PNGs with the standard library and applies each filter for
+real; `test_pngfactory.py` pins it to hand-computed literals, so a factory bug cannot
+be mistaken for a decoder bug.
+Positives and near-miss negatives in equal number.
+"""
+import struct
+import tracemalloc
+import unittest
+import zlib
+
+import pngfactory
+from pngfactory import make_png, raw_filter_bytes, read_chunks, rgb_to_rgba
+from ue_agent_qa.core import png as png_module
+
+# (width, height) that check_dimensions accepts / refuses. 268,435,456 = 8192*8192*4.
+DIMENSIONS_OK = [(1, 1), (16384, 1), (1, 16384), (8192, 8192), (16384, 4096), (8193, 8191)]
+DIMENSIONS_TOO_LARGE = [(16385, 1), (1, 16385), (8193, 8192), (16384, 4097)]
+DIMENSIONS_NONPOSITIVE = [(0, 1), (1, 0)]
+
+
+class PngCase(unittest.TestCase):
+    png = png_module
+
+    def assertDecodes(self, data, width, height, pixels):
+        self.assertEqual(self.png.decode_png(data), (width, height, pixels))
+
+    def assertRefused(self, data, word=None):
+        with self.assertRaises(self.png.PngError) as ctx:
+            self.png.decode_png(data)
+        if word is not None:
+            self.assertIn(word.lower(), str(ctx.exception).lower())
+
+
+class RoundTripTests(PngCase):
+    def test_png_error_is_a_value_error(self):
+        self.assertTrue(issubclass(self.png.PngError, ValueError))
+
+    def test_image_is_a_named_tuple_of_width_height_pixels(self):
+        image = self.png.decode_png(make_png(3, 2))
+        self.assertEqual(image._fields, ("width", "height", "pixels"))
+        self.assertEqual((image.width, image.height), (3, 2))
+        self.assertEqual(image.pixels, pngfactory.default_pixels(3, 2, 4))
+
+
+class FilterTests(PngCase):
+    def test_each_filter_in_rgba_decodes_to_the_source_pixels(self):
+        source = pngfactory.default_pixels(9, 6, 4)
+        for ftype in range(5):
+            with self.subTest(filter=ftype):
+                data = make_png(9, 6, 6, ftype)
+                self.assertEqual(raw_filter_bytes(data), bytes([ftype]) * 6)
+                self.assertDecodes(data, 9, 6, source)
+
+    def test_each_filter_in_rgb_decodes_with_alpha_255_inserted(self):
+        source = pngfactory.default_pixels(9, 6, 3)
+        for ftype in range(5):
+            with self.subTest(filter=ftype):
+                data = make_png(9, 6, 2, ftype)
+                self.assertEqual(raw_filter_bytes(data), bytes([ftype]) * 6)
+                self.assertDecodes(data, 9, 6, rgb_to_rgba(source))
+
+    def test_filters_changing_from_row_to_row(self):
+        data = make_png(11, 10, 6, [0, 1, 2, 3, 4])
+        self.assertEqual(raw_filter_bytes(data), bytes([0, 1, 2, 3, 4] * 2))
+        self.assertDecodes(data, 11, 10, pngfactory.default_pixels(11, 10, 4))
+        data = make_png(11, 10, 2, [4, 3, 2, 1, 0])
+        self.assertEqual(raw_filter_bytes(data), bytes([4, 3, 2, 1, 0] * 2))
+        self.assertDecodes(data, 11, 10, rgb_to_rgba(pngfactory.default_pixels(11, 10, 3)))
+
+    def test_seven_idat_chunks_decode_like_one(self):
+        source = pngfactory.default_pixels(40, 30, 4)
+        one = make_png(40, 30, 6, 4, idat_chunks=1)
+        seven = make_png(40, 30, 6, 4, idat_chunks=7)
+        self.assertEqual(len([t for t, _ in read_chunks(seven) if t == b"IDAT"]), 7)
+        self.assertDecodes(one, 40, 30, source)
+        self.assertDecodes(seven, 40, 30, source)
+
+
+class RefusalTests(PngCase):
+    """Each refusal pairs a near miss that decodes with the file that must not."""
+
+    def good(self, width=4, height=4, color_type=6, **kwargs):
+        return make_png(width, height, color_type, **kwargs)
+
+    def test_palette_is_refused(self):
+        self.assertDecodes(self.good(color_type=2), 4, 4,
+                           rgb_to_rgba(pngfactory.default_pixels(4, 4, 3)))
+        self.assertRefused(make_png(4, 4, 3), "palette")
+
+    def test_sixteen_bit_is_refused(self):
+        for color_type in (2, 6):
+            with self.subTest(color_type=color_type):
+                self.assertRefused(make_png(4, 4, color_type, ihdr_overrides={"bit_depth": 16}),
+                                   "16-bit")
+        self.assertEqual(self.png.decode_png(self.good()).width, 4)
+
+    def test_grayscale_is_refused(self):
+        for color_type in (0, 4):
+            with self.subTest(color_type=color_type):
+                self.assertRefused(make_png(4, 4, color_type), "grayscale")
+        self.assertEqual(self.png.decode_png(self.good(color_type=2)).height, 4)
+
+    def test_interlaced_is_refused(self):
+        for color_type in (2, 6):
+            with self.subTest(color_type=color_type):
+                self.assertRefused(make_png(4, 4, color_type, ihdr_overrides={"interlace": 1}),
+                                   "interlaced")
+        self.assertEqual(self.png.decode_png(self.good()).width, 4)
+
+    def test_wrong_crc_is_refused_in_any_chunk(self):
+        self.assertEqual(self.png.decode_png(make_png(8, 8, 6, idat_chunks=3)).width, 8)
+        for corrupted in (True, "IHDR", "IDAT-last"):
+            with self.subTest(corrupted=corrupted):
+                self.assertRefused(make_png(8, 8, 6, idat_chunks=3, corrupt_crc=corrupted), "CRC")
+
+    def test_wrong_signature_is_refused(self):
+        data = self.good()
+        self.assertEqual(self.png.decode_png(data).width, 4)
+        self.assertRefused(bytes([data[0] ^ 0xFF]) + data[1:], "signature")
+        self.assertRefused(data[:7] + b"\x0b" + data[8:], "signature")
+
+    def test_empty_input_is_refused(self):
+        self.assertRefused(b"", "signature")
+
+    def test_truncated_file_is_refused(self):
+        data = make_png(8, 8, 6)
+        self.assertEqual(self.png.decode_png(data).width, 8)
+        # 8 signature + 25 IHDR bytes, then the first IDAT starts at 33 (data at 41)
+        for label, cut in (("inside the IDAT data", data[:44]),
+                           ("near the end of the IDAT", data[:-20]),
+                           ("inside a chunk header", data[:36])):
+            with self.subTest(cut=label):
+                self.assertRefused(cut, "truncated")
+
+    def test_filter_byte_above_4_is_refused(self):
+        self.assertDecodes(self.good(filter_type=4), 4, 4, pngfactory.default_pixels(4, 4, 4))
+        for ftype in (5, 6, 255):
+            with self.subTest(filter=ftype):
+                self.assertRefused(make_png(4, 4, 6, ftype), "filter")
+
+    def test_side_above_16384_is_refused_before_inflating(self):
+        # the IDAT holds one pixel: only the IHDR can say that the image is too large
+        self.assertEqual(self.png.decode_png(make_png(16384, 1)).width, 16384)
+        for overrides in ({"width": 16385}, {"height": 16385}):
+            with self.subTest(overrides=overrides):
+                self.assertRefused(make_png(1, 1, ihdr_overrides=overrides), "too large")
+
+    def test_raw_image_above_256_mib_is_refused_with_a_tiny_idat(self):
+        # 8193x8192 RGBA is 268,435,456 + 32,768 bytes; nothing that big is allocated here
+        for overrides in ({"width": 8193, "height": 8192}, {"width": 16384, "height": 4097}):
+            with self.subTest(overrides=overrides):
+                data = make_png(1, 1, ihdr_overrides=overrides)
+                self.assertTrue(len(data) < 100)
+                self.assertRefused(data, "too large")
+
+    def test_stream_that_inflates_past_the_expected_size_is_refused(self):
+        exact = png_with_stream(4, 4, bytes(4 * (1 + 4 * 4)))
+        self.assertDecodes(exact, 4, 4, bytes(4 * 4 * 4))
+        self.assertRefused(png_with_stream(4, 4, bytes(4 * (1 + 4 * 4) + 1)), "inflates past")
+        bomb = zlib.compressobj(6)
+        parts = [bomb.compress(bytes(1 << 20)) for _ in range(16)] + [bomb.flush()]
+        data = pngfactory.png_with_idat(4, 4, b"".join(parts))
+        # 16 MiB once inflated: the inflate limit keeps the decoder far below 1 MiB
+        tracemalloc.start()
+        try:
+            self.assertRefused(data, "inflates past")
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 1 << 20)
+
+    def test_zlib_stream_that_ends_short_or_never_ends_is_refused(self):
+        raw = bytes(4 * (1 + 4 * 4))
+        self.assertDecodes(png_with_stream(4, 4, raw), 4, 4, bytes(4 * 4 * 4))
+        # a whole stream one byte short; the stream end cut off; a stored stream cut midway
+        self.assertRefused(png_with_stream(4, 4, raw[:-1]), "truncated")
+        self.assertRefused(pngfactory.png_with_idat(4, 4, zlib.compress(raw, 6)[:-4]), "truncated")
+        self.assertRefused(pngfactory.png_with_idat(4, 4, zlib.compress(raw, 0)[:40]), "truncated")
+
+
+def png_with_stream(width, height, stream):
+    return pngfactory.png_with_idat(width, height, zlib.compress(stream, 6))
+
+
+class DimensionTests(PngCase):
+    def test_sizes_within_the_limits_pass(self):
+        for width, height in DIMENSIONS_OK:
+            with self.subTest(size=(width, height)):
+                self.assertIsNone(self.png.check_dimensions(width, height))
+
+    def test_sizes_beyond_the_limits_are_too_large(self):
+        for width, height in DIMENSIONS_TOO_LARGE:
+            with self.subTest(size=(width, height)):
+                with self.assertRaises(self.png.PngError) as ctx:
+                    self.png.check_dimensions(width, height)
+                self.assertIn("too large", str(ctx.exception).lower())
+
+    def test_sides_below_one_are_refused(self):
+        for width, height in DIMENSIONS_NONPOSITIVE:
+            with self.subTest(size=(width, height)):
+                with self.assertRaises(self.png.PngError) as ctx:
+                    self.png.check_dimensions(width, height)
+                self.assertIn("below 1", str(ctx.exception).lower())
+        self.assertIsNone(self.png.check_dimensions(1, 1))
+
+    def test_a_real_png_with_a_side_at_the_limit_decodes(self):
+        wide = self.png.decode_png(make_png(16384, 1))
+        self.assertEqual((wide.width, wide.height), (16384, 1))
+        self.assertEqual(wide.pixels, pngfactory.default_pixels(16384, 1, 4))
+        tall = self.png.decode_png(make_png(1, 16384))
+        self.assertEqual((tall.width, tall.height), (1, 16384))
+        self.assertEqual(tall.pixels, pngfactory.default_pixels(1, 16384, 4))
+
+
+if __name__ == "__main__":
+    unittest.main()
