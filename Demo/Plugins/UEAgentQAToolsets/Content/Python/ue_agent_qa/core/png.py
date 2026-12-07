@@ -1,4 +1,4 @@
-"""PNG decoding with the standard library only (zlib, struct and typing).
+"""PNG decoding with the standard library only (zlib, struct, hashlib and typing).
 
 Decodes what the engine writes: 8-bit depth, colour type 2 (RGB) or 6 (RGBA), no
 interlace, the five filters, the zlib stream split across any number of IDAT chunks,
@@ -8,7 +8,11 @@ are refused with a ``PngError`` that names the cause.
 A PNG is untrusted data: the sides and the raw size are checked right after the IHDR,
 before inflating, and the stream is inflated with a limit, so it can never grow past
 the size the IHDR announces.
+
+Determinism is checked on the sha256 of the decoded pixels (``pixels_sha256``), never
+on the PNG bytes: zlib output changes between versions.
 """
+import hashlib
 import struct
 import zlib
 from typing import NamedTuple
@@ -67,6 +71,11 @@ def decode_png(data):
     if bpp == 3:
         pixels = _rgb_to_rgba(pixels, width * height)
     return Image(width, height, bytes(pixels))
+
+
+def pixels_sha256(image):
+    """Hex sha256 of ``image.pixels``."""
+    return hashlib.sha256(image.pixels).hexdigest()
 
 
 def _read_chunks(data):

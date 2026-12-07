@@ -1,4 +1,4 @@
-"""L1 acceptance: PNG decoding with the standard library only (zlib, struct and typing).
+"""L1 acceptance: PNG decoding with the standard library only (zlib, struct, hashlib, typing).
 
 Fixed contract (`ue_agent_qa.core.png`):
   - `PngError` subclasses `ValueError`. Its message is English and names the cause
@@ -11,13 +11,17 @@ Fixed contract (`ue_agent_qa.core.png`):
   - `check_dimensions(width, height) -> None`: raises `PngError` if a side is < 1 or
     > 16384, or if `width*height*4` is above 268,435,456 bytes (256 MiB); `decode_png`
     calls it right after the IHDR, before inflating, so the cap is proved here with a
-    forged IHDR and a tiny IDAT, never with a big image.
+    forged IHDR and a tiny IDAT, never with a big image;
+  - `pixels_sha256(image) -> str`: hex sha256 of `pixels` (the PNG bytes are not hashed:
+    zlib output changes between versions).
 
 `pngfactory.py` builds the PNGs with the standard library and applies each filter for
 real; `test_pngfactory.py` pins it to hand-computed literals, so a factory bug cannot
 be mistaken for a decoder bug.
 Positives and near-miss negatives in equal number.
 """
+import hashlib
+import os
 import struct
 import tracemalloc
 import unittest
@@ -26,6 +30,10 @@ import zlib
 import pngfactory
 from pngfactory import make_png, raw_filter_bytes, read_chunks, rgb_to_rgba
 from ue_agent_qa.core import png as png_module
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
+CAPTURE = os.path.join(FIXTURES, "engine_capture.png")
+CAPTURE_WIDTH, CAPTURE_HEIGHT = 2331, 947
 
 # (width, height) that check_dimensions accepts / refuses. 268,435,456 = 8192*8192*4.
 DIMENSIONS_OK = [(1, 1), (16384, 1), (1, 16384), (8192, 8192), (16384, 4096), (8193, 8191)]
@@ -253,6 +261,44 @@ class DimensionTests(PngCase):
         tall = self.png.decode_png(make_png(1, 16384))
         self.assertEqual((tall.width, tall.height), (1, 16384))
         self.assertEqual(tall.pixels, pngfactory.default_pixels(1, 16384, 4))
+
+
+class PixelsDigestTests(PngCase):
+    def test_pixels_sha256_is_the_hex_sha256_of_the_pixels(self):
+        image = self.png.decode_png(make_png(5, 3))
+        expected = hashlib.sha256(pngfactory.default_pixels(5, 3, 4)).hexdigest()
+        self.assertEqual(self.png.pixels_sha256(image), expected)
+
+    def test_one_changed_pixel_byte_changes_the_digest(self):
+        source = pngfactory.default_pixels(5, 3, 4)
+        changed = bytes([source[0] ^ 1]) + source[1:]
+        before = self.png.pixels_sha256(self.png.decode_png(make_png(5, 3, pixels=source)))
+        after = self.png.pixels_sha256(self.png.decode_png(make_png(5, 3, pixels=changed)))
+        self.assertNotEqual(before, after)
+
+
+class RealCaptureTests(PngCase):
+    """The engine's own PNG: premise "png.py decodes what the engine writes"."""
+
+    def read_fixture(self):
+        with open(CAPTURE, "rb") as handle:
+            return handle.read()
+
+    def test_real_capture_decodes_to_opaque_rgba8(self):
+        image = self.png.decode_png(self.read_fixture())
+        self.assertEqual((image.width, image.height), (CAPTURE_WIDTH, CAPTURE_HEIGHT))
+        self.assertEqual(len(image.pixels), CAPTURE_WIDTH * CAPTURE_HEIGHT * 4)
+        # the native tool forces alpha to opaque: all 2331*947 alpha bytes are 255
+        self.assertEqual(image.pixels[3::4].count(255), CAPTURE_WIDTH * CAPTURE_HEIGHT)
+
+    def test_pixels_sha256_of_the_real_capture_is_the_same_in_two_decodes(self):
+        data = self.read_fixture()
+        first = self.png.decode_png(data)
+        second = self.png.decode_png(data)
+        digest = self.png.pixels_sha256(first)
+        self.assertEqual(digest, self.png.pixels_sha256(second))
+        self.assertEqual(digest, hashlib.sha256(first.pixels).hexdigest())
+        self.assertEqual(len(digest), 64)
 
 
 if __name__ == "__main__":
