@@ -1,4 +1,4 @@
-"""L1 acceptance: PNG decoding with the standard library only (zlib, struct, hashlib, typing).
+"""L1 acceptance: PNG decode and encode, standard library only (zlib, struct, hashlib, typing).
 
 Fixed contract (`ue_agent_qa.core.png`):
   - `PngError` subclasses `ValueError`. Its message is English and names the cause
@@ -8,6 +8,8 @@ Fixed contract (`ue_agent_qa.core.png`):
   - `decode_png(data: bytes) -> Image`, `Image` a NamedTuple `(width, height, pixels)`;
     `pixels` is RGBA8, row by row, `width*height*4` bytes; RGB (colour type 2) comes
     out expanded with alpha 255; 8-bit depth, colour types 2 and 6, no interlace;
+  - `encode_png(width, height, pixels) -> bytes`: RGBA8, filter 0 on every row, zlib
+    level 6; `len(pixels) != width*height*4` raises `PngError`;
   - `check_dimensions(width, height) -> None`: raises `PngError` if a side is < 1 or
     > 16384, or if `width*height*4` is above 268,435,456 bytes (256 MiB); `decode_png`
     calls it right after the IHDR, before inflating, so the cap is proved here with a
@@ -28,7 +30,7 @@ import unittest
 import zlib
 
 import pngfactory
-from pngfactory import make_png, raw_filter_bytes, read_chunks, rgb_to_rgba
+from pngfactory import make_png, raw_filter_bytes, raw_stream, read_chunks, rgb_to_rgba
 from ue_agent_qa.core import png as png_module
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
@@ -58,11 +60,57 @@ class RoundTripTests(PngCase):
     def test_png_error_is_a_value_error(self):
         self.assertTrue(issubclass(self.png.PngError, ValueError))
 
+    def test_round_trip_of_a_single_pixel(self):
+        pixels = bytes([1, 2, 3, 4])
+        self.assertDecodes(self.png.encode_png(1, 1, pixels), 1, 1, pixels)
+
+    def test_round_trip_of_13x7_with_varying_alpha(self):
+        pixels = pngfactory.default_pixels(13, 7, 4)
+        self.assertDecodes(self.png.encode_png(13, 7, pixels), 13, 7, pixels)
+
     def test_image_is_a_named_tuple_of_width_height_pixels(self):
         image = self.png.decode_png(make_png(3, 2))
         self.assertEqual(image._fields, ("width", "height", "pixels"))
         self.assertEqual((image.width, image.height), (3, 2))
         self.assertEqual(image.pixels, pngfactory.default_pixels(3, 2, 4))
+
+    def test_encoded_file_is_filter_0_zlib_level_6_and_well_formed(self):
+        pixels = pngfactory.default_pixels(13, 7, 4)
+        data = self.png.encode_png(13, 7, pixels)
+        try:
+            chunks = read_chunks(data)
+        except ValueError as exc:
+            self.fail("encoder output is not a well-formed PNG: %s" % exc)
+        types = [t for t, _ in chunks]
+        self.assertEqual(types[0], b"IHDR")
+        self.assertEqual(types[-1], b"IEND")
+        self.assertTrue(len(types) > 2 and set(types[1:-1]) == {b"IDAT"})
+        self.assertEqual(struct.unpack(">IIBBBBB", chunks[0][1]), (13, 7, 8, 6, 0, 0, 0))
+        self.assertEqual(raw_filter_bytes(data), bytes(7))
+        stride = 13 * 4
+        rows = [b"\x00" + pixels[y * stride:(y + 1) * stride] for y in range(7)]
+        self.assertEqual(raw_stream(data), b"".join(rows))
+        # zlib header of level 6 (the default) is 78 9C; levels 1 and 9 differ
+        self.assertEqual(b"".join(d for t, d in chunks if t == b"IDAT")[:2], b"\x78\x9c")
+
+    def test_encode_checks_the_size_of_pixels(self):
+        self.assertTrue(self.png.encode_png(2, 2, bytes(16)).startswith(pngfactory.SIGNATURE))
+        self.assertTrue(self.png.encode_png(3, 1, bytes(12)).startswith(pngfactory.SIGNATURE))
+        with self.assertRaises(self.png.PngError):
+            self.png.encode_png(2, 2, bytes(15))
+        with self.assertRaises(self.png.PngError):
+            self.png.encode_png(2, 2, bytes(17))
+
+    def test_encode_checks_the_sides(self):
+        # pixels has the size the sides ask for, so only the side check can refuse
+        with self.assertRaises(self.png.PngError) as ctx:
+            self.png.encode_png(16385, 1, bytes(16385 * 4))
+        self.assertIn("too large", str(ctx.exception))
+        for width, height in ((0, 0), (0, 5), (5, 0)):
+            with self.subTest(size=(width, height)):
+                with self.assertRaises(self.png.PngError) as ctx:
+                    self.png.encode_png(width, height, b"")
+                self.assertIn("below 1", str(ctx.exception))
 
 
 class FilterTests(PngCase):

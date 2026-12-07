@@ -1,4 +1,4 @@
-"""PNG decoding with the standard library only (zlib, struct, hashlib and typing).
+"""PNG decoding and encoding with the standard library only (zlib, struct, hashlib and typing).
 
 Decodes what the engine writes: 8-bit depth, colour type 2 (RGB) or 6 (RGBA), no
 interlace, the five filters, the zlib stream split across any number of IDAT chunks,
@@ -8,6 +8,8 @@ are refused with a ``PngError`` that names the cause.
 A PNG is untrusted data: the sides and the raw size are checked right after the IHDR,
 before inflating, and the stream is inflated with a limit, so it can never grow past
 the size the IHDR announces.
+
+Encodes RGBA8 with filter 0 on every row and zlib level 6.
 
 Determinism is checked on the sha256 of the decoded pixels (``pixels_sha256``), never
 on the PNG bytes: zlib output changes between versions.
@@ -73,9 +75,30 @@ def decode_png(data):
     return Image(width, height, bytes(pixels))
 
 
+def encode_png(width, height, pixels):
+    """Encode RGBA8 ``pixels`` (row by row) as a PNG: filter 0 on every row, zlib level 6."""
+    check_dimensions(width, height)
+    stride = width * 4
+    if len(pixels) != stride * height:
+        raise PngError("pixels has %d bytes, %d expected for %dx%d RGBA8"
+                       % (len(pixels), stride * height, width, height))
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw += pixels[y * stride:(y + 1) * stride]
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (_SIGNATURE + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+            + _chunk(b"IEND", b""))
+
+
 def pixels_sha256(image):
     """Hex sha256 of ``image.pixels``."""
     return hashlib.sha256(image.pixels).hexdigest()
+
+
+def _chunk(chunk_type, payload):
+    return (struct.pack(">I", len(payload)) + chunk_type + payload
+            + struct.pack(">I", zlib.crc32(chunk_type + payload)))
 
 
 def _read_chunks(data):
