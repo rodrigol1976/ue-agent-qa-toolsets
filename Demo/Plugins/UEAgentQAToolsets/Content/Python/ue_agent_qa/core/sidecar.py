@@ -1,13 +1,8 @@
 """Capture sidecar v1: build, validation and serialisation, with the standard library only.
 
-The sidecar is the JSON that travels next to a capture. ``validate_sidecar`` returns the
-canonical form: the twelve known keys (an unknown one is dropped), ``location`` and
-``rotation`` as lists of 3 floats, ``resolution`` as a list of 2 ints and ``quality`` with
-its keys ordered. A missing ``quality`` becomes ``{}`` and a missing ``provenance`` ``[]``.
-
-A sidecar read back is untrusted data: ``loads_sidecar`` checks the size before decoding.
-A refusal is a ``SidecarError`` whose ``field`` names the field; the message names the
-field and the rule, never the value.
+``validate_sidecar`` returns the canonical form: the twelve known keys, an unknown one dropped.
+A sidecar read back is untrusted: ``loads_sidecar`` checks the size before decoding. A refusal
+is a ``SidecarError`` whose ``field`` names the field; the message never echoes the value.
 """
 import json
 import math

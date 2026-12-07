@@ -1,34 +1,7 @@
 """L1 acceptance: sidecar v1 build, validation and serialisation (`ue_agent_qa.core.sidecar`).
 
 The format is the capture sidecar v1 of the u802 toolset (MIT), pinned here by behaviour;
-nothing of it is copied or run.
-
-Fixed contract:
-  - `SIDECAR_VERSION = 1`, `MAX_SIDECAR_BYTES = 1_000_000`, `MAX_TEXT = 500`, `MAX_QUALITY = 64`,
-    `MAX_PROVENANCE = 100`, `MAX_GIT_COMMIT = 64`; the `resolution` ceiling is
-    `png.MAX_SIDE` (16384);
-  - `SidecarError` subclasses `ValueError` and has `field` (the field name). The message names
-    the field and the rule, never the value received;
-  - `validate_sidecar(data) -> dict` returns the canonical form: exactly the 12 keys `version`,
-    `image`, `label`, `map`, `camera`, `location`, `rotation`, `resolution`, `quality`,
-    `git_commit`, `captured_at`, `provenance`; `location` and `rotation` are lists of 3 floats,
-    `resolution` a list of 2 ints, `quality` has its keys ordered; a missing `quality` becomes
-    `{}` and a missing `provenance` becomes `[]`; an unknown key is dropped;
-  - rules: `data` is an object; `version` is the integer 1 (never a bool); `image`, `label`,
-    `map`, `camera` and `captured_at` are required text of at most 500 characters; `image` is
-    relative to the Saved folder (not empty, no leading `/` or `\\`, no drive letter such as
-    `C:`; `..` is fine); `location` and `rotation` are lists or tuples of exactly 3 finite
-    numbers (never bools); `resolution` is a list or tuple of 2 ints (never bools) in 1..16384;
-    `quality` is an object of at most 64 entries, text key of at most 500, int value (never a
-    bool); `provenance` is a list of at most 100 objects; `git_commit` is None or text of at
-    most 64;
-  - `build_sidecar(*, image, label, map, camera, location, rotation, resolution, captured_at,
-    quality=None, git_commit=None, provenance=None)` is `validate_sidecar` of the object built
-    with `version` 1;
-  - `dumps_sidecar(sidecar) -> bytes` validates and returns
-    `json.dumps(..., indent=2, sort_keys=True) + "\\n"` in UTF-8;
-  - `loads_sidecar(data: bytes) -> dict` refuses more than `MAX_SIDECAR_BYTES` before decoding,
-    refuses invalid UTF-8 and invalid JSON, then validates; every refusal is `SidecarError`.
+nothing of it is copied or run. The contract lives in the test names and assertions.
 
 `fixtures/visual/sidecar_valid.json` is written by hand in the canonical serialisation, so it
 pins `dumps_sidecar` byte by byte. Positives and near-miss negatives in equal number.
@@ -224,7 +197,6 @@ class SerialisationTests(SidecarCase):
         self.assertIsInstance(first, bytes)
         self.assertEqual(first, self.sidecar.dumps_sidecar(valid()))
         self.assertEqual(first, fixture_bytes("sidecar_valid.json").rstrip(b"\n") + b"\n")
-        self.assertEqual(first, json.dumps(valid(), indent=2, sort_keys=True).encode("utf-8") + b"\n")
 
     def test_dumps_then_loads_gives_back_the_sidecar(self):
         for data in (valid(), self.mutated("label", "caf\u00e9"), self.mutated("quality", {"b": 2, "a": 1})):
@@ -296,6 +268,25 @@ class LoadsTests(SidecarCase):
                 self.assertEqual(ctx.exception.field, field)
         with self.assertRaises(self.sidecar.SidecarError):  # NaN in `location`
             self.loads(fixture_bytes("sidecar_invalid_nan_location.json"))
+
+    def test_deeply_nested_json_is_refused(self):
+        with self.assertRaises(self.sidecar.SidecarError):  # below the size ceiling
+            self.loads(b"[" * 100000 + b"]" * 100000)
+
+    def test_huge_integer_in_location_is_not_finite(self):
+        self.assertRefused(self.mutated("location", [10 ** 400, 0, 0]), "location", "100000000")
+        payload = json.dumps(self.mutated("location", [10 ** 400, 0, 0])).encode("utf-8")
+        with self.assertRaises(self.sidecar.SidecarError) as ctx:
+            self.loads(payload)
+        self.assertEqual(ctx.exception.field, "location")
+
+    def test_decode_errors_hide_their_cause(self):
+        for payload in (b"\xff", b"{not json"):
+            with self.subTest(payload=payload):
+                with self.assertRaises(self.sidecar.SidecarError) as ctx:
+                    self.loads(payload)
+                self.assertIsNone(ctx.exception.__cause__)
+                self.assertTrue(ctx.exception.__suppress_context__)
 
 
 if __name__ == "__main__":
