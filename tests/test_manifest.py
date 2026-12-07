@@ -192,6 +192,17 @@ class ManifestTest(unittest.TestCase):
                 self.assertRefused(data, "bad_format", call=m.loads_manifest)
         self.assertEqual(self.refusal(m.loads_manifest, b"[]").code, "bad_type")
 
+    def test_loads_refuses_a_str_with_bad_type_and_no_field(self):
+        text = m.dumps_manifest(valid(SAVE)).decode("utf-8")
+        self.assertRefused(text, "bad_type", call=m.loads_manifest)
+
+    def test_files_as_a_tuple_is_accepted_and_returned_as_a_list(self):
+        for name in (SAVE, PASS):
+            data = valid(name)
+            with self.subTest(name):
+                result = m.validate_manifest(dict(data, files=tuple(data["files"])))
+                self.assertEqual((type(result["files"]), result), (list, data))
+
     def test_not_an_object_is_bad_type(self):
         for value in ([], None, "x", 5):
             self.assertEqual(self.refusal(m.validate_manifest, value).code, "bad_type")
