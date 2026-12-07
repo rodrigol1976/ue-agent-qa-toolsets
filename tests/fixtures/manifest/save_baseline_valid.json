@@ -1,0 +1,47 @@
+{
+  "command": {
+    "arguments": {
+      "name": "lobby-cube",
+      "overwrite": false
+    },
+    "tool": "save_baseline",
+    "toolset": "ue_agent_qa.toolsets.visual.VisualRegressionTools"
+  },
+  "created_at": "2026-12-07T10:15:30Z",
+  "determinism": null,
+  "engine": {
+    "version": "5.8.0-0+++UE5+Release-5.8"
+  },
+  "files": [
+    {
+      "bytes": 1024,
+      "location": "baselines",
+      "name": "lobby-cube.png",
+      "role": "baseline",
+      "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "bytes": 512,
+      "location": "baselines",
+      "name": "lobby-cube.json",
+      "role": "baseline_sidecar",
+      "sha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+    }
+  ],
+  "host": {
+    "os": "Darwin 15.1"
+  },
+  "result": {
+    "reason": "",
+    "status": "saved"
+  },
+  "run_id": "20261207T101530Z-r1",
+  "schema": "ue-agent-qa.evidence-manifest",
+  "schema_version": 1,
+  "tool": {
+    "commit": null,
+    "name": "ue_agent_qa",
+    "source_sha256": "a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718a1b2c3d4e5f60718",
+    "version": "0.1.0.dev0"
+  }
+}
