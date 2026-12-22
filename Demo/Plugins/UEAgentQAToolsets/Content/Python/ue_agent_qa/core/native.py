@@ -41,6 +41,11 @@ def parse_result(result, toolset, tool):
     return decoded
 
 
+def capture_payload(transform):
+    """``CaptureViewport`` arguments for a camera pose: the transform as received, no annotations."""
+    return {"captureTransform": transform, "annotations": {"gridSpacing": 0, "maxLabelDistance": 0}}
+
+
 def _loads(text, where):
     try:
         return json.loads(text)

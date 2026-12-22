@@ -147,5 +147,42 @@ class ReturnValueEnvelopeTest(unittest.TestCase):
                 self.assertEqual(parse_result(result(value=raw), TOOLSET, TOOL), expected)
 
 
+class CapturePayloadTest(unittest.TestCase):
+    """`core.native.capture_payload(transform)`: the `CaptureViewport` argument for a saved pose.
+
+    Fixed contract: a dict with exactly `captureTransform` (the received transform, no
+    conversion, not mutated) and `annotations` (`gridSpacing` 0 and `maxLabelDistance` 0, ints).
+    Reached through the module, so the rest of this file does not depend on the new name.
+    """
+
+    POSE = {"translation": {"x": 100.0, "y": -250.5, "z": 180.0},
+            "rotation": {"w": 0.7, "x": 0.0, "y": 0.1, "z": 0.7}, "scale3D": {"x": 1.0, "y": 1.0, "z": 1.0}}
+
+    def payload(self, transform):
+        from ue_agent_qa.core import native as native_module
+        return native_module.capture_payload(transform)
+
+    def test_exact_keys_and_zeroed_annotations(self):
+        payload = self.payload(self.POSE)
+        self.assertEqual(sorted(payload), ["annotations", "captureTransform"])
+        self.assertEqual(payload["annotations"], {"gridSpacing": 0, "maxLabelDistance": 0})
+        for value in payload["annotations"].values():
+            self.assertIs(type(value), int)
+
+    def test_transform_passes_through_without_conversion_or_mutation(self):
+        original = json.loads(json.dumps(self.POSE))
+        for transform in (self.POSE, {"w": 1.0, "x": 0.0, "y": 0.0, "z": 0.0}, {}, [1.0, 2.0], "opaque"):
+            with self.subTest(transform=transform):
+                before = json.dumps(transform, sort_keys=True)
+                self.assertEqual(self.payload(transform)["captureTransform"], transform)
+                self.assertEqual(json.dumps(transform, sort_keys=True), before)
+        self.assertEqual(self.POSE, original)
+
+    def test_every_call_returns_its_own_annotations(self):
+        first = self.payload(self.POSE)
+        first["annotations"]["gridSpacing"] = 99
+        self.assertEqual(self.payload(self.POSE)["annotations"], {"gridSpacing": 0, "maxLabelDistance": 0})
+
+
 if __name__ == "__main__":
     unittest.main()
