@@ -369,5 +369,71 @@ class SeamScanControlTests(unittest.TestCase):
                 self.assertEqual(offences(source), [])
 
 
+# Second guard, wider than `offences` (which only bans editor modules at load time): process,
+# network and processor access ANYWHERE in the module, function bodies and aliases included.
+# `visual.py` and `verdict.py` reuse it (test_visual_tool_contract).
+PROCESS_MODULES = frozenset({"subprocess", "multiprocessing", "socket", "urllib"})
+PROCESS_ACCUSED = [
+    "import subprocess", "def f():\n    import subprocess", "def f():\n    from subprocess import run",
+    "import multiprocessing", "import socket", "def f():\n    import socket as s", "from urllib import request",
+    "import urllib.parse", "import http.client", "from http import client", "from http.client import HTTPConnection",
+    "import os\nos.system('x')", "import os\nos.popen('x')", "import os\nos.execv('x', [])",
+    "import os\nos.spawnl(0, 'x')", "import os\nos.posix_spawn('x', [], {})", "import os\nos.fork()",
+    "import os\nos.forkpty()", "from os import system", "from os import fork", "import os as o\no.popen('x')",
+    "def f():\n    return platform.processor()", "from platform import processor"]
+PROCESS_CLEAN = [
+    "import os\nos.walk('.')\nos.path.join('a', 'b')", "import os\nos.environ.get('A')\nos.getcwd()",
+    "import sys\nsys.executable", "import platform\nplatform.system()", "from os import path",
+    "import http\nhttp.HTTPStatus", "from http import HTTPStatus", "import my_socket\nimport subprocess_tools",
+    "import socketserver", "# import subprocess", "s = 'import socket'\nt = 'os.system'",
+    "def forked():\n    return 1\nforked()", "import json\nimport hashlib"]
+
+
+def banned_module(dotted):
+    return dotted.split(".")[0] in PROCESS_MODULES or dotted == "http.client" or dotted.startswith("http.client.")
+
+
+def banned_use(module, attr):
+    if module == "platform":
+        return attr == "processor"
+    return module == "os" and (attr in ("system", "popen") or attr.startswith(("exec", "spawn", "posix_spawn", "fork")))
+
+
+def process_offences(source):
+    """Banned process, network or processor access anywhere in `source` (empty list = clean)."""
+    tree, found, alias = ast.parse(source), [], {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                alias[item.asname or item.name.split(".")[0]] = item.name.split(".")[0]
+                found += [item.name] if banned_module(item.name) else []
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            found += ["%s.%s" % (node.module, item.name) for item in node.names
+                      if banned_module("%s.%s" % (node.module, item.name)) or banned_use(node.module, item.name)]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if banned_use(alias.get(node.value.id, node.value.id), node.attr):
+                found.append("%s.%s" % (node.value.id, node.attr))
+    return found
+
+
+class ProcessScanTests(Case):
+    def test_the_evidence_module_starts_no_process_and_opens_no_connection_anywhere(self):
+        with open(evidence_path(), encoding="utf-8") as handle:
+            source = handle.read()
+        self.assertIn("def record_run", source)
+        self.assertEqual(process_offences(source), [])
+
+
+class ProcessScanControlTests(unittest.TestCase):
+    def test_the_scan_accuses_every_positive_control_and_clears_every_near_miss(self):
+        for source in PROCESS_ACCUSED:
+            with self.subTest(accused=source):
+                self.assertNotEqual(process_offences(source), [])
+        for source in PROCESS_CLEAN:
+            with self.subTest(clean=source):
+                self.assertEqual(process_offences(source), [])
+
+
 if __name__ == "__main__":
     unittest.main()

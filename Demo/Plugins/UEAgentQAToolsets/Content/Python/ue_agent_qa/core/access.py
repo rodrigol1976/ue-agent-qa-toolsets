@@ -16,7 +16,10 @@ READ = "READ"
 WRITE = "WRITE"
 
 # "<Class>.<tool>" -> READ | WRITE. Each toolset adds its own tools.
-TOOL_ACCESS = {}
+TOOL_ACCESS = {
+    "VisualRegressionTools.save_baseline": WRITE,
+    "VisualRegressionTools.compare_to_baseline": READ,
+}
 
 
 def check_docstring(name, docstring):
