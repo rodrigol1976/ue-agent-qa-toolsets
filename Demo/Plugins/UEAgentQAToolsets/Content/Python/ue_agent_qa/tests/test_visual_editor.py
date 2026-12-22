@@ -137,8 +137,8 @@ class CompareTests(Case):
         self.assertEqual(os.path.basename(run_dir), result["run_id"])
         with open(os.path.join(run_dir, "manifest.json"), "rb") as handle:
             data = manifest.loads_manifest(handle.read())
-        self.assertEqual(data["status"], "incomparable")
-        self.assertEqual(data["reason"], result["reason"])
+        self.assertEqual(data["result"]["status"], "incomparable")
+        self.assertEqual(data["result"]["reason"], result["reason"])
         self.assertNotIn(NAME + ".diff.png", os.listdir(run_dir))
         self.assertEqual(self.snapshot(self.baselines), before)
 
