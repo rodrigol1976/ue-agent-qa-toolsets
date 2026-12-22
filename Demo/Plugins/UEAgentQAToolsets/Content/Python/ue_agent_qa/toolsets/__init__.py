@@ -6,4 +6,6 @@ toolsets join the list as they land.
 """
 from toolset_registry.registration import Registration
 
-_registration = Registration([])
+from .visual import VisualRegressionTools
+
+_registration = Registration([VisualRegressionTools])
