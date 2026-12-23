@@ -9,8 +9,8 @@ The reference the runs use is versioned where the demo reads it: `Demo/UEAgentQA
 ## Environment
 
 - Unreal Engine 5.8.3-58210709 (the manifests record `5.8.3-58210709+++UE5+Release-5.8`).
-- macOS 26.6.2 (25G83) on an Apple M3 with 16 GB of memory (the manifests record `Darwin 26.6.2`).
-- Xcode 27.3.0 and Python 3.11.8.
+- macOS 26.6.2 (the manifests record `Darwin 26.6.2`).
+- Noted by the operator during the session, and recorded in no manifest: macOS build 25G83, an Apple M3 with 16 GB of memory, Xcode 27.3.0 and Python 3.11.8.
 - Toolset at commit `d9dc393` (the manifests record `tool.commit` `d9dc393e21dd5fcd4064b2b8a6dc6edf8e6095c3` and version `0.1.0.dev0`).
 - The MCP server listened on `127.0.0.1:8000` only and was started by hand with `ModelContextProtocol.StartServer`; `bAutoStartServer` stays off.
 
@@ -24,7 +24,7 @@ The reference the runs use is versioned where the demo reads it: `Demo/UEAgentQA
 6. Move the cube of the level in the editor. Call `compare_to_baseline` again. Run `20261223T045526Z`.
 7. Undo the cube move with Cmd+Z. No tool call follows, so this step leaves no run.
 
-All three compares capture at the camera pose stored with the reference, so the editor camera moved in step 3 does not change the image. The camera stayed at (0, 0, 0) after the compares: the tool does not move it. The compares use the default thresholds, `pixel_tolerance` 8 and `max_changed_ratio` 0.001.
+All three compares capture at the camera pose stored with the reference, so the editor camera moved in step 3 does not change the image. The camera stayed at (0, 0, 0) after the compares: the tool does not move it. The compares use the default thresholds, `pixel_tolerance` 8 and `max_changed_ratio` 0.001; `verdict.json` and `manifest.json` record that configured threshold as the float32 value `0.0010000000474974513`.
 
 ## Runs
 
@@ -49,7 +49,7 @@ Verdict `pass`, 0 of 2207457 pixels changed, `mean_abs_error` 0.1150969947168468
 
 ### 20261223T045526Z: compare after the cube moved
 
-Verdict `fail`, 43331 of 2207457 pixels changed (`changed_ratio` 0.019629374434020685, above 0.001), `mean_abs_error` 1.3258194081847725 and `max_channel_delta` 226. `diff.png` marks the cube at both positions and their shadows in red. `determinism.equal` is `false` against `20261223T045119Z`: `result_sha256` is `3ad99b49bf6d141b0263e1f1115652d8b79ffb1b3be52759c8d03e1a2c7be29a`.
+Verdict `fail`, 43331 of 2207457 pixels changed (`changed_ratio` 0.019629374434020685, above the configured threshold of 0.001, recorded as `0.0010000000474974513`), `mean_abs_error` 1.3258194081847725 and `max_channel_delta` 226. `diff.png` marks the cube at both positions and their shadows in red. `determinism.equal` is `false` against `20261223T045119Z`: `result_sha256` is `3ad99b49bf6d141b0263e1f1115652d8b79ffb1b3be52759c8d03e1a2c7be29a`.
 
 ## Files in a compare run
 

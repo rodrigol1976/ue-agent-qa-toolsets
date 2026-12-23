@@ -3,7 +3,7 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## [0.1.0] - Unreleased
 
 ### Added
 
@@ -17,6 +17,7 @@ All notable changes to this project are documented here. The format follows
 - Evidence manifest v1 validation in `core.manifest`: `validate_manifest` returns the canonical form (every key required, an unknown key refused at any level, bounded printable text, `bool` never taken for a number, file names without a path), and its cross rules tie the result, the file roles and locations, the unique (`location`, `name`) pairs and the `determinism` block to the tool. `build_manifest` fills the constants, `dumps_manifest` writes sorted, indented UTF-8 JSON and `loads_manifest` reads it back only up to 65,536 bytes, checked before decoding.
 - Visual regression toolset `VisualRegressionTools`: `save_baseline` [access: WRITE] saves the viewport, captured in game mode, as a named reference image with its sidecar under `UEAgentQA/baselines`, and `compare_to_baseline` [access: READ] captures at the stored pose and returns the visual verdict v1 (`pass`, `fail`, or `incomparable` with `capture_failed`, `map_mismatch`, `fov_mismatch` or `size_mismatch`), with the evidence under fixed file names in `Saved/UEAgentQA/visual/<run_id>` (`capture.png`, `capture.json`, `diff.png`, `verdict.json` and `manifest.json`; the reference name appears only inside the files). The game mode is restored after every capture and the camera is never moved; the pure verdict lives in `core.verdict`.
 - Editor evidence in `evidence/`: the four run folders of a manual run of the visual regression toolset in Unreal Engine 5.8.3 on macOS (save the reference, compare twice with the scene unchanged, compare after moving the cube), copied byte for byte with a README of the steps, and the reference they use, `Demo/UEAgentQA/baselines/demo_front.png` with its sidecar.
+- Documentation for v0.1: the README with installation, usage and known limitations, the contributing guide `CONTRIBUTING.md` with the rules and the evidence a pull request needs, the pull request template, and `.gitattributes`, which keeps the `.py` files with LF line endings so the source digest does not change on a Windows checkout.
 
 ### Fixed
 
