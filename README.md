@@ -24,6 +24,11 @@ These toolsets close that gap. Every tool returns evidence a reviewer, human or 
 2. **Stable automation test report.** Normalize the engine's automation test results into a stable format for a verifier (JSON and JUnit XML): per-test outcome, the log of each failure, and a comparison between two runs.
 3. **Scene and asset audit (read-only).** Named rules over a level and its assets, such as actor and material counts, materials missing textures, actors outside folders, and implausible scale, each finding with the object path.
 
+## Requirements
+
+- Unreal Engine 5.8 or newer.
+- On macOS with Xcode 26 or newer, the Metal Toolchain is a separate download. Without it, the editor fails to open the project with `cannot execute tool 'metal' due to missing Metal Toolchain`. Install it once with `xcodebuild -downloadComponent MetalToolchain`.
+
 ## Visual regression tools
 
 The toolset `VisualRegressionTools` has two tools. Both capture the active level viewport in game mode, so editor gizmos and icons stay out of the image, and put the game mode back to what it was afterwards, also when the capture fails. Neither tool moves the camera.
@@ -61,6 +66,21 @@ The result starts with `summary`, one line that begins with the verdict, such as
   - `size_mismatch`: the capture and the reference have different sizes.
 
 An `incomparable` verdict is never a pass: fix the cause and compare again. `threshold` echoes the limits used, and `files` lists what the run wrote.
+
+### Determinism between two runs
+
+The evidence `manifest.json` of a `compare_to_baseline` run compares its result with the one of the previous run: the most recent earlier run in `Saved/UEAgentQA/visual` with the same arguments and the same reference image and sidecar (by sha256), whose `verdict.json` still matches its manifest. The `determinism` block holds `previous_run_id`, `previous_result_sha256`, `result_sha256` and `equal`, which is `true` exactly when the two digests match; it is `null` when no earlier run qualifies.
+
+- `result_sha256` is the sha256 of the sorted, compact JSON of `verdict`, `reason` and the two pixel counts, `changed_pixels` and `total_pixels`; for an `incomparable` verdict, `metrics` is `null`.
+- It ignores `changed_ratio`, `mean_abs_error`, `max_channel_delta` and the thresholds, so capture noise below `pixel_tolerance` leaves it unchanged.
+- `equal: true` means the same verdict, the same reason and the same number of pixels above the tolerance, against the same reference and with the same arguments.
+
+Two limits are known:
+
+1. With a scene that differs from the reference, pixels one or two levels away from `pixel_tolerance` can cross it between two captures: the verdict stays the same, yet `equal` is `false`.
+2. A change below the resolution of the count keeps `equal: true`: a change confined to pixels already counted in both runs, a change that leaves every pixel within `pixel_tolerance`, or a change that keeps the count by coincidence. The verdict, the fine metrics and `diff.png` still show what changed.
+
+To check determinism, run `compare_to_baseline` twice on a scene that matches the baseline.
 
 ## Roadmap
 

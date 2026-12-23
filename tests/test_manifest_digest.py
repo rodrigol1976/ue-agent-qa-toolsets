@@ -5,6 +5,7 @@ function under test. A refusal is checked by `code`, `field` and message shape; 
 match the positives in number.
 """
 import ast
+import copy
 import hashlib
 import inspect
 import json
@@ -91,17 +92,49 @@ class SourceDigestTest(unittest.TestCase):
 
 
 class ResultDigestTest(unittest.TestCase):
-    VERDICT = {"verdict": "fail", "reason": "", "metrics": {"max_delta": 130, "changed_pixels": 5, "changed_ratio": 0.25}}
-    TEXT = '{"metrics":{"changed_pixels":5,"changed_ratio":0.25,"max_delta":130},"reason":"","verdict":"fail"}'
+    VERDICT = {"verdict": "fail", "reason": "", "metrics": {"changed_pixels": 5, "total_pixels": 100}}
+    TEXT = '{"metrics":{"changed_pixels":5,"total_pixels":100},"reason":"","verdict":"fail"}'
+    # A verdict as the toolset writes it: fine metrics, thresholds and sizes next to the counts.
+    FULL = {"summary": "fail: 5 of 100 pixels changed", "schema": "ue-agent-qa.visual-verdict", "schema_version": 1,
+            "name": "demo_front", "verdict": "fail", "reason": "",
+            "metrics": {"changed_pixels": 5, "total_pixels": 100, "changed_ratio": 0.05, "mean_abs_error": 1.25,
+                        "max_channel_delta": 30},
+            "threshold": {"max_changed_ratio": 0.001, "pixel_tolerance": 8},
+            "baseline_size": [10, 10], "capture_size": [10, 10]}
+    # Copied from the verdict.json files written by a real editor session (UE 5.8.3) on one scene: two runs of the
+    # unchanged scene, whose fine metric differs from one run to the other, and one run with a cube moved.
+    EDITOR_STATIC_A = {
+        "summary": "pass: 0 of 2207457 pixels changed", "schema": "ue-agent-qa.visual-verdict", "schema_version": 1,
+        "name": "demo_front", "verdict": "pass", "reason": "",
+        "metrics": {"changed_pixels": 0, "total_pixels": 2207457, "changed_ratio": 0.0,
+                    "mean_abs_error": 0.11353395936289283, "max_channel_delta": 2},
+        "threshold": {"max_changed_ratio": 0.0010000000474974513, "pixel_tolerance": 8}}
+    EDITOR_STATIC_B = {
+        "summary": "pass: 0 of 2207457 pixels changed", "schema": "ue-agent-qa.visual-verdict", "schema_version": 1,
+        "name": "demo_front", "verdict": "pass", "reason": "",
+        "metrics": {"changed_pixels": 0, "total_pixels": 2207457, "changed_ratio": 0.0,
+                    "mean_abs_error": 0.11427538565870139, "max_channel_delta": 2},
+        "threshold": {"max_changed_ratio": 0.0010000000474974513, "pixel_tolerance": 8}}
+    EDITOR_MOVED_CUBE = {
+        "summary": "fail: 43329 of 2207457 pixels changed", "schema": "ue-agent-qa.visual-verdict",
+        "schema_version": 1, "name": "demo_front", "verdict": "fail", "reason": "",
+        "metrics": {"changed_pixels": 43329, "total_pixels": 2207457, "changed_ratio": 0.019628468414107272,
+                    "mean_abs_error": 1.3249605013068582, "max_channel_delta": 226},
+        "threshold": {"max_changed_ratio": 0.0010000000474974513, "pixel_tolerance": 8}}
 
     def test_sorted_compact_json_of_the_three_keys_and_nothing_else(self):
         self.assertEqual(m.result_digest(self.VERDICT), sha(self.TEXT))
         self.assertEqual(m.result_digest(self.VERDICT),
                          sha(json.dumps(self.VERDICT, sort_keys=True, separators=(",", ":"))))
         self.assertEqual(m.result_digest(dict(self.VERDICT, limit=0.001)), sha(self.TEXT))
-        self.assertEqual(m.result_digest({"verdict": "pass", "reason": "caf\u00e9", "metrics": {}}),
-                         sha('{"metrics":{},"reason":"caf\\u00e9","verdict":"pass"}'))
-        for key, value in (("verdict", "pass"), ("reason", "size_mismatch"), ("metrics", {})):
+        self.assertEqual(m.result_digest({"verdict": "pass", "reason": "caf\u00e9",
+                                          "metrics": {"changed_pixels": 0, "total_pixels": 4}}),
+                         sha('{"metrics":{"changed_pixels":0,"total_pixels":4},"reason":"caf\\u00e9","verdict":"pass"}'))
+        refused(self, "missing", "verdict.metrics.changed_pixels", m.result_digest,
+                {"verdict": "pass", "reason": "", "metrics": {}})
+        for key, value in (("verdict", "pass"), ("reason", "size_mismatch"),
+                           ("metrics", {"changed_pixels": 6, "total_pixels": 100}),
+                           ("metrics", {"changed_pixels": 5, "total_pixels": 101})):
             self.assertNotEqual(m.result_digest(dict(self.VERDICT, **{key: value})), sha(self.TEXT))
 
     def test_refusals_name_the_verdict_field(self):
@@ -110,6 +143,80 @@ class ResultDigestTest(unittest.TestCase):
         for key in self.VERDICT:
             rest = {k: v for k, v in self.VERDICT.items() if k != key}
             refused(self, "missing", "verdict." + key, m.result_digest, rest)
+
+    def test_digest_is_sha256_of_verdict_reason_and_counts(self):
+        text = '{"metrics":{"changed_pixels":0,"total_pixels":2207457},"reason":"","verdict":"pass"}'
+        self.assertEqual(sha(text), "4ef06910f01049e59255cc0057a04aec950b14d72df5593f908f8c48e90661ce")
+        self.assertEqual(m.result_digest(self.EDITOR_STATIC_A), sha(text))
+
+    def test_editor_static_pair_shares_digest_and_moved_cube_differs(self):
+        static = "4ef06910f01049e59255cc0057a04aec950b14d72df5593f908f8c48e90661ce"
+        moved = "1131dc241ed41d75fe848bb17c20a76d1b000d25b2c432042a825fcad8a819e0"
+        first, second, cube = self.EDITOR_STATIC_A, self.EDITOR_STATIC_B, self.EDITOR_MOVED_CUBE
+        self.assertNotEqual(first["metrics"]["mean_abs_error"], second["metrics"]["mean_abs_error"])
+        self.assertEqual(m.result_digest(first), static)
+        self.assertEqual(m.result_digest(second), static)
+        self.assertIs(m.determinism_entry(OLD, m.result_digest(first), m.result_digest(second))["equal"], True)
+        self.assertEqual(m.result_digest(cube), moved)
+        self.assertIs(m.determinism_entry(OLD, m.result_digest(second), m.result_digest(cube))["equal"], False)
+
+    def test_fine_metrics_and_other_keys_do_not_change_digest(self):
+        want = sha(self.TEXT)
+        self.assertEqual(m.result_digest(self.FULL), want)
+        changes = [(("metrics", "changed_ratio"), 0.9), (("metrics", "mean_abs_error"), 77.5),
+                   (("metrics", "max_channel_delta"), 255), (("metrics", "another_key"), 1),
+                   (("threshold", "max_changed_ratio"), 0.5), (("threshold", "pixel_tolerance"), 0),
+                   (("baseline_size",), [3, 3]), (("capture_size",), [3, 3]),
+                   (("summary",), "pass: nothing"), (("name",), "other_name"), (("another_key",), "x")]
+        for path, value in changes:
+            with self.subTest(path=path):
+                verdict = copy.deepcopy(self.FULL)
+                holder = verdict
+                for key in path[:-1]:
+                    holder = holder[key]
+                holder[path[-1]] = value
+                self.assertEqual(m.result_digest(verdict), want)
+
+    def test_each_count_verdict_and_reason_changes_digest(self):
+        base = self.VERDICT
+        variants = {"changed_pixels + 1": dict(base, metrics={"changed_pixels": 6, "total_pixels": 100}),
+                    "changed_pixels - 1": dict(base, metrics={"changed_pixels": 4, "total_pixels": 100}),
+                    "total_pixels + 1": dict(base, metrics={"changed_pixels": 5, "total_pixels": 101}),
+                    "total_pixels - 1": dict(base, metrics={"changed_pixels": 5, "total_pixels": 99}),
+                    "verdict": dict(base, verdict="pass"), "reason": dict(base, reason="size_mismatch")}
+        digests = {label: m.result_digest(verdict) for label, verdict in variants.items()}
+        for label, digest in digests.items():
+            with self.subTest(changed=label):
+                self.assertNotEqual(digest, sha(self.TEXT))
+        self.assertEqual(len(set(digests.values())), len(digests))
+
+    def test_incomparable_digest_uses_null_metrics(self):
+        text = '{"metrics":null,"reason":"size_mismatch","verdict":"incomparable"}'
+        incomparable = {"verdict": "incomparable", "reason": "size_mismatch", "metrics": None,
+                        "threshold": {"max_changed_ratio": 0.001, "pixel_tolerance": 8},
+                        "baseline_size": [4, 4], "capture_size": [5, 4]}
+        self.assertEqual(sha(text), "205516f6993c8cc83c411b57215990da760c2ac8ae310625487fe26feefeef28")
+        self.assertEqual(m.result_digest(incomparable), sha(text))
+        zeroed = dict(incomparable, metrics={"changed_pixels": 0, "total_pixels": 0})
+        self.assertNotEqual(m.result_digest(zeroed), sha(text))
+
+    def test_refuses_bad_metrics(self):
+        ok = {"changed_pixels": 0, "total_pixels": 4}
+        for metrics in ([], [1, 2], "metrics", "", 5, 1.5, 0, False, True):
+            with self.subTest(metrics=metrics):
+                refused(self, "bad_type", "verdict.metrics", m.result_digest, dict(self.VERDICT, metrics=metrics))
+        decoys = {"changed_ratio": 0.0, "mean_abs_error": 0.1}
+        for metrics, key in (({"total_pixels": 4}, "changed_pixels"), ({"changed_pixels": 0}, "total_pixels"),
+                             (dict(decoys, total_pixels=4), "changed_pixels"),
+                             (dict(decoys, changed_pixels=0), "total_pixels")):
+            with self.subTest(metrics=metrics):
+                refused(self, "missing", "verdict.metrics." + key, m.result_digest, dict(self.VERDICT, metrics=metrics))
+        for key in ok:
+            for bad in (0.0, 2.0, True, False, "0", None, [0]):
+                with self.subTest(key=key, value=bad):
+                    refused(self, "bad_type", "verdict.metrics." + key, m.result_digest,
+                            dict(self.VERDICT, metrics=dict(ok, **{key: bad})))
+        self.assertEqual(len(m.result_digest(dict(self.VERDICT, metrics=ok))), 64)
 
 
 class DeterminismEntryTest(unittest.TestCase):
