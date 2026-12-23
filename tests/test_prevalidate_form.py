@@ -17,6 +17,7 @@ TITLES = ["What and why", "Linked issue", "Evidence", "Tests", "AI disclosure", 
 SKIP = "sk" + "ip"  # the markers are assembled, so that this file is not flagged by the check it tests
 MARKERS = ["pytest.mark." + SKIP, "pytest." + SKIP + "(", "unittest." + SKIP, SKIP + "Test(", "xf" + "ail"]
 LIMIT = 64 * 1024
+CEILING = 4 * 1024 * 1024  # the most that one git call may print before its answer is not trusted
 
 
 def form():
@@ -88,7 +89,10 @@ class LinkedIssueTests(Table):
                  ("text without a number", (linked("no number here"), True), ("missing", 1)),
                  ("a hash without digits", (linked("#abc"), True), ("missing", 1)),
                  ("a number outside the section", (elsewhere("See #12"), True), ("missing", 1)),
-                 ("a number inside a comment counts", (linked("<!-- #12 -->"), True), ("ok", 0)),
+                 ("a number inside a comment does not count", (linked("<!-- #12 -->"), True), ("missing", 1)),
+                 ("a closing word inside a comment does not count", (elsewhere("<!-- Closes #5 -->"), True), ("missing", 1)),
+                 ("a number after a closed comment counts", (linked("<!-- c --> #12"), True), ("ok", 0)),
+                 ("a comment that is never closed counts as text", (linked("<!-- #12"), True), ("ok", 0)),
                  ("a closing word glued to the hash", (elsewhere("Closes#5"), True), ("missing", 1)),
                  ("a word that ends in a keyword", (elsewhere("prefix #5, disclosed #6"), True), ("missing", 1)),
                  ("above 64 KiB with a behaviour change", (make_body({"Risks and limits": "x" * LIMIT}), True), ("unknown", 1)),
@@ -96,6 +100,15 @@ class LinkedIssueTests(Table):
         cases += [(f"closing word {w}", (elsewhere(f"{w} #5"), True), ("ok", 0)) for w in
                   ("Closes", "closed", "close", "FIXES", "fixed", "fix", "Resolved", "resolves", "RESOLVE")]
         self.run_table(mod.linked_issue, cases)
+
+
+class GitTextTests(unittest.TestCase):
+    def test_git_text_keeps_output_up_to_the_ceiling(self):
+        mod = form()
+        self.assertEqual(mod.git_text(0, b"a" * CEILING), "a" * CEILING)
+        self.assertIsNone(mod.git_text(0, b"a" * (CEILING + 1)))
+        self.assertIsNone(mod.git_text(128, b"x"))
+        self.assertEqual(mod.git_text(0, b"\xff"), "\udcff")  # bytes that are not UTF-8 survive as surrogates
 
 
 class SignedOffTests(Table):
@@ -214,6 +227,14 @@ class FormChecksTests(unittest.TestCase):
         got = mod.form_checks(dict.fromkeys(self.OUTPUTS), "", "", True)
         self.assertEqual([tuple(p) for p in got], [("missing", 6), ("missing", 1), ("unknown", 1), ("unknown", 0),
                                                    ("unknown", 1), ("unknown", 1), ("unknown", 1), ("unknown", 1)])
+
+    def test_a_missing_output_only_blinds_its_own_check(self):
+        mod, seen = form(), []
+        outputs = {name: text for name, text in self.OUTPUTS.items() if name != "numstat"}
+        got = mod.form_checks(outputs, make_body({"Linked issue": "Closes #1"}), "success", True,
+                              report=lambda check, err: seen.append((check, type(err).__name__)))
+        self.assertEqual([tuple(p) for p in got], [("ok", 0)] * 3 + [("unknown", 0)] + [("ok", 0)] * 4)
+        self.assertEqual(seen, [("diff_size", "KeyError")])
 
     BODY = make_body({"Linked issue": "Closes #1"})
     CHECKS = ("template_sections", "linked_issue", "signed_off", "diff_size", "ci_result", "skip_markers",

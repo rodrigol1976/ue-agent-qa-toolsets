@@ -27,3 +27,34 @@ jobs:
         run: python -m pytest -q
       - name: Compile the editor layer without importing unreal
         run: python -m compileall -q Demo/Plugins/UEAgentQAToolsets/Content/Python
+
+  pre-validacao:
+    needs: tests-without-editor
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - run: python -I -B --check-hash-based-pycs always tools/prevalidate.py --out "$RUNNER_TEMP/prevalidation.json"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          CI_RESULT: ${{ needs.tests-without-editor.result }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prevalidation
+          path: ${{ runner.temp }}/prevalidation.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

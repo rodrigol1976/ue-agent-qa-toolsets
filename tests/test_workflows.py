@@ -106,3 +106,134 @@ class WorkflowFilesTest(unittest.TestCase):
             )
         ]
         self.assertEqual(found, [], "\n".join(found))
+
+
+def block_under(lines, header):
+    """Return the lines indented deeper than `header` (found by exact match),
+    up to the first line at its depth or less. Blank lines are left out;
+    empty when the header is absent.
+    """
+    if header not in lines:
+        return []
+    depth, found = len(header) - len(header.lstrip()), []
+    for line in lines[lines.index(header) + 1:]:
+        if not line.strip():
+            continue
+        if len(line) - len(line.lstrip()) <= depth:
+            break
+        found.append(line)
+    return found
+
+
+def job_block(text, name):
+    """Return the lines under the job `name`; its keys sit at 4 spaces."""
+    return block_under(text.splitlines(), f"  {name}:")
+
+
+def job_steps(job):
+    """Return the steps of a job block, each one a list of lines."""
+    steps = []
+    for line in block_under(job, "    steps:"):
+        if line.startswith("      - "):
+            steps.append([])
+        steps[-1].append(line)
+    return steps
+
+
+CHECKOUT = [
+    "      - uses: actions/checkout@"
+    "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+    "        with:",
+    "          ref: ${{ github.event.pull_request.head.sha }}",
+    "          fetch-depth: 0",
+    "          persist-credentials: false",
+]
+SETUP_PYTHON = [
+    "      - uses: actions/setup-python@"
+    "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0",
+    "        with:",
+    '          python-version: "3.11"',
+]
+VALIDATOR = [
+    "      - run: python -I -B --check-hash-based-pycs always "
+    'tools/prevalidate.py --out "$RUNNER_TEMP/prevalidation.json"',
+    "        env:",
+    "          BASE_SHA: ${{ github.event.pull_request.base.sha }}",
+    "          HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
+    "          PR_NUMBER: ${{ github.event.pull_request.number }}",
+    "          PR_BODY: ${{ github.event.pull_request.body }}",
+    "          CI_RESULT: ${{ needs.tests-without-editor.result }}",
+]
+UPLOAD = [
+    "      - uses: actions/upload-artifact@"
+    "cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2",
+    "        with:",
+    "          name: prevalidation",
+    "          path: ${{ runner.temp }}/prevalidation.json",
+    "          if-no-files-found: error",
+    "          retention-days: 7",
+    "          overwrite: true",
+]
+
+
+class PrevalidationJobTest(unittest.TestCase):
+    def setUp(self):
+        self.text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        self.job = job_block(self.text, "pre-validacao")
+        self.assertTrue(self.job, "ci.yml has no job named pre-validacao")
+        self.steps = job_steps(self.job)
+
+    def test_the_prevalidation_job_runs_after_the_tests_only_on_pull_requests(
+        self,
+    ):
+        for line in (
+            "    needs: tests-without-editor",
+            "    if: ${{ !cancelled() && github.event_name == 'pull_request' }}",
+            "    runs-on: ubuntu-24.04",
+            "    timeout-minutes: 10",
+        ):
+            with self.subTest(line):
+                self.assertIn(line, self.job)
+        self.assertEqual(
+            [line for line in self.job if line.startswith("    name:")], []
+        )
+        self.assertTrue(job_block(self.text, "tests-without-editor"))
+        self.assertEqual(
+            block_under(self.text.splitlines(), "on:"),
+            ["  push:", "    branches: [main]", "  pull_request:"],
+        )
+
+    def test_the_prevalidation_job_only_reads_the_repository(self):
+        self.assertEqual(
+            block_under(self.job, "    permissions:"), ["      contents: read"]
+        )
+        self.assertEqual(
+            block_under(self.text.splitlines(), "permissions:"),
+            ["  contents: read"],
+        )
+
+    def test_the_checkout_is_the_head_with_full_history_and_no_credentials(
+        self,
+    ):
+        self.assertEqual(self.steps[0], CHECKOUT)
+
+    def test_the_validator_runs_isolated_with_its_inputs_from_the_environment(
+        self,
+    ):
+        runs = [step for step in self.steps if step[0].startswith("      - run:")]
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0][:2], VALIDATOR[:2])
+        self.assertEqual(sorted(runs[0][2:]), sorted(VALIDATOR[2:]))
+        self.assertEqual(self.steps[1], SETUP_PYTHON)
+        self.assertIsNone(re.search(r"\bpip\b", "\n".join(self.job)))
+
+    def test_the_result_is_uploaded_only_when_the_validator_succeeds(self):
+        self.assertEqual(self.steps[-1], UPLOAD)
+        conditions = [
+            line
+            for step in self.steps
+            for line in step
+            if line[_ITEM_PREFIX.match(line).end():].startswith("if:")
+        ]
+        self.assertEqual(conditions, [])
+        self.assertNotIn("always()", "\n".join(self.job))
