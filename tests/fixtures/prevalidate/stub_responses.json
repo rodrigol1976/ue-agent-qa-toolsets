@@ -7,5 +7,10 @@
     ["A", "evidence/20261223T045119Z/manifest.json"],
     ["D", "evidence/20261223T045526Z/verdict.json"]
   ],
-  "tool_commit": "d9dc393e21dd5fcd4064b2b8a6dc6edf8e6095c3"
+  "tool_commit": "d9dc393e21dd5fcd4064b2b8a6dc6edf8e6095c3",
+  "numstat": "3\t1\tDemo/Plugins/UEAgentQAToolsets/Content/Python/ue_agent_qa/toolsets/visual.py\u0000",
+  "diff_python": "diff --git a/Demo/Plugins/UEAgentQAToolsets/Content/Python/ue_agent_qa/toolsets/visual.py b/Demo/Plugins/UEAgentQAToolsets/Content/Python/ue_agent_qa/toolsets/visual.py\nindex 1111111..2222222 100644\n--- a/Demo/Plugins/UEAgentQAToolsets/Content/Python/ue_agent_qa/toolsets/visual.py\n+++ b/Demo/Plugins/UEAgentQAToolsets/Content/Python/ue_agent_qa/toolsets/visual.py\n@@ -1 +1,3 @@\n-OLD = 1\n+NEW = 1\n+NEWER = 2\n+NEWEST = 3\n",
+  "diff_tests": "",
+  "diff_visual": "",
+  "log": "cccccccccccccccccccccccccccccccccccccccc\u001ftest@example.invalid\u001fTest <test@example.invalid>\u0000"
 }

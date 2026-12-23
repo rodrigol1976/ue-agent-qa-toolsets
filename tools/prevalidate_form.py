@@ -2,7 +2,8 @@
 
 Each check takes the pull request body, the CI result or the text a git call printed (None when the call failed) and
 returns (status, count). Nothing here runs git, reads a file or looks at the environment, so every rule can be tested
-without a repository. The argument lists of the git calls are data: the caller puts the commit range in "{range}".
+without a repository. The argument lists of the git calls are data: the caller puts the commit range in "{range}",
+BASE...HEAD in the numstat and the three diffs and BASE..HEAD in the log.
 """
 import re
 
@@ -21,8 +22,9 @@ DIFF_VISUAL_ARGV = _PATCH + [PY + "ue_agent_qa/core/visual.py"]
 LOG_ARGV = ["log", "-z", "--no-color",
             "--format=%H%x1f%ae%x1f%(trailers:key=Signed-off-by,valueonly,unfold,separator=%x1e)", "{range}", "--"]
 
+_IDS = ("template_sections", "linked_issue", "signed_off", "diff_size", "ci_result", "skip_markers", "assert_balance",
+        "visual_defaults")
 _TITLE_LINES = {"## " + title for title in TITLES}
-_COMMENT = re.compile(r"<!--.*?-->", re.S)
 _ISSUE = re.compile(r"#[0-9]+")
 _CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#[0-9]+", re.I)
 _EMAIL = re.compile(r"<([^<>]*)>")
@@ -39,7 +41,7 @@ def template_sections(body):
     if _above_ceiling(body):
         return "unknown", 1
     sections = _sections(body)
-    empty = sum(1 for title in TITLES if not _COMMENT.sub("", sections.get(title, "")).strip())
+    empty = sum(1 for title in TITLES if not _uncomment(sections.get(title, "")).strip())
     return ("missing", empty) if empty else ("ok", 0)
 
 
@@ -119,14 +121,25 @@ def visual_defaults(diff):
     return ("suspect", hits) if hits else ("ok", 0)
 
 
-def form_checks(outputs, body, ci, behaviour_change):
-    """The eight (status, count) pairs in check order.
+def form_checks(outputs, body, ci, behaviour_change, report=None):
+    """The eight (status, count) pairs in check order; a check that raises is unknown, with count 0 for diff_size.
 
     `outputs` maps "numstat", "diff_python", "diff_tests", "diff_visual" and "log" to the text printed by the git call
-    of the matching list (NUMSTAT_ARGV for "numstat"), or to None when that call failed."""
-    return [template_sections(body), linked_issue(body, behaviour_change), signed_off(outputs["log"]),
-            diff_size(outputs["numstat"]), ci_result(ci), skip_markers(outputs["diff_python"]),
-            assert_balance(outputs["diff_tests"]), visual_defaults(outputs["diff_visual"])]
+    of the matching list (NUMSTAT_ARGV for "numstat"), or to None when that call failed. `report(check, err)`, when
+    given, is told the id of a check that raised and the exception; without it nothing is printed."""
+    calls = (lambda: template_sections(body), lambda: linked_issue(body, behaviour_change),
+             lambda: signed_off(outputs["log"]), lambda: diff_size(outputs["numstat"]), lambda: ci_result(ci),
+             lambda: skip_markers(outputs["diff_python"]), lambda: assert_balance(outputs["diff_tests"]),
+             lambda: visual_defaults(outputs["diff_visual"]))
+    found = []
+    for check, call in zip(_IDS, calls):
+        try:
+            found.append(call())
+        except Exception as err:  # fail closed: a check that cannot be judged is unknown, never ok
+            if report:
+                report(check, err)
+            found.append(("unknown", 0 if check == "diff_size" else 1))
+    return found
 
 
 def _above_ceiling(body):
@@ -142,6 +155,18 @@ def _sections(body):
         title = lines[start][3:]
         found[title] = found.get(title, "") + "\n" + "\n".join(lines[start + 1:end])
     return found
+
+
+def _uncomment(text):
+    """`text` without its <!-- --> comments; an opening with no closing after it counts as text up to the end."""
+    kept, pos = [], 0
+    while True:
+        start = text.find("<!--", pos)
+        end = text.find("-->", start + 4) if start >= 0 else -1
+        if end < 0:
+            return "".join(kept) + text[pos:]
+        kept.append(text[pos:start])
+        pos = end + 3
 
 
 def _signature(record):

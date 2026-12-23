@@ -1,7 +1,8 @@
 """Acceptance tests for tools/prevalidate.py, the pre-validation of a pull request against its evidence.
 
 Git is the real one inside throw-away repositories, or a strict stand-in over the real evidence; nothing reads the
-history of this checkout. The first eight checks are not built yet and answer "unknown": LEVEL_1 says so in one place."""
+history of this checkout. A pull request with a valid body, a signed commit and a green CI run passes the first eight
+checks: LEVEL_1 says so in one place."""
 
 import atexit
 import contextlib
@@ -11,6 +12,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +30,7 @@ PYP = "Demo/Plugins/UEAgentQAToolsets/Content/Python/"  # the same folder as a p
 PLANTED = "PLANTED-TYPING-RAN"
 FIXTURES = ROOT / "tests/fixtures/prevalidate"
 STUB = json.loads((FIXTURES / "stub_responses.json").read_text(encoding="utf-8"))
+BODY = (FIXTURES / "pull_request_body.md").read_text(encoding="utf-8")  # the six sections, with text, and "Closes #1"
 VERDICT = (FIXTURES / "size_mismatch_verdict.json").read_bytes()  # literal: the code under test never writes it
 PY_DIGEST = "2e6697d8b5db59431e4a03d4194029964a9e76882a09c790f38143343b47646d"
 SAVE, PASS, REPEAT, NEW = "20261223T044547Z", "20261223T044823Z", "20261223T045119Z", "20261223T050000Z"
@@ -41,7 +44,26 @@ GIT_ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AU
 IDS = ["template_sections", "linked_issue", "signed_off", "diff_size", "ci_result", "skip_markers", "assert_balance",
        "visual_defaults", "evidence_present", "manifest_valid", "file_integrity", "source_digest", "commit_ancestry",
        "result_consistent", "determinism_pair", "verdict_replay", "diff_replay"]
-LEVEL_1 = {name: ("unknown", 1) for name in IDS[:8]} | {"diff_size": ("unknown", 0)}  # all ("ok", 0) once built
+LEVEL_1 = {name: ("ok", 0) for name in IDS[:8]}
+STUB_ENV = {"BASE_SHA": STUB_BASE, "HEAD_SHA": STUB_HEAD, "PR_NUMBER": "7", "PR_BODY": BODY, "CI_RESULT": "success"}
+STUB_SIZE = ("ok", 4)  # the canned numstat answer: 3 lines added and 1 removed in a plugin file
+TWO_ASSERTS = "def test_two():\n    assert 1 == 1\n    assert 2 == 2\n"
+SKIP = "sk" + "ip"  # the marker is never written out, so that this file passes the check it tests
+
+
+def edit_body(old, new):
+    if old not in BODY:
+        raise AssertionError(f"the fixture body has no {old!r}")
+    return BODY.replace(old, new)
+
+
+def writes(path, edit):
+    """A change for FormLevelTests.minimal: the file at `path` becomes `edit(its text)`, the text being empty if it is new."""
+    def change(repo):
+        target = repo / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(edit(target.read_text(encoding="utf-8") if target.exists() else ""), encoding="utf-8")
+    return change
 
 
 def unknown(*names):
@@ -161,21 +183,36 @@ def incomparable_run(runs, same_size):
 class GitStub:
     """Strict stand-in for git: answers the calls this part makes and records any other one."""
 
-    def __init__(self, names, ancestors):
-        self.names, self.ancestors, self.asked, self.unexpected = names, set(ancestors), [], []
+    SAFE = {"--no-ext-diff", "--no-renames"}  # every diff must switch off external diff drivers and rename detection
+
+    def __init__(self, names, ancestors, cut=False, fail=None):
+        """`cut` makes the ancestry unanswerable: merge-base fails and the repository says it is shallow; the call that
+        has the word `fail` among its arguments exits with 128."""
+        self.names, self.ancestors, self.cut, self.fail, self.asked, self.unexpected = names, set(ancestors), cut, fail, [], []
 
     def __call__(self, args):
-        args = list(args)
+        args, spans = list(args), f"{STUB_BASE}...{STUB_HEAD}"
+        if self.fail in args:
+            return 128, b""
         if args == ["rev-parse", "HEAD"]:
             return 0, STUB_HEAD.encode() + b"\n"
-        if args[:1] == ["diff"] and "--name-status" in args and {"-z", "--no-ext-diff", "--no-renames"} <= set(args) \
-                and f"{STUB_BASE}...{STUB_HEAD}" in args:
+        if args[:1] == ["diff"] and "--name-status" in args and {"-z"} | self.SAFE <= set(args) and spans in args:
             return 0, b"".join(f"{status}\0{path}\0".encode() for status, path in self.names)
+        if args[:1] == ["diff"] and "--numstat" in args and {"-z", "--no-textconv"} | self.SAFE <= set(args) and spans in args:
+            return 0, STUB["numstat"].encode()
+        if args[:2] == ["diff", "-U0"] and {"--no-color", "--no-textconv"} | self.SAFE <= set(args) and spans in args:
+            key = "diff_visual" if PYP + "ue_agent_qa/core/visual.py" in args else \
+                "diff_tests" if "tests/*.py" in args else "diff_python" if "*.py" in args else None
+            if key:
+                return 0, STUB[key].encode()
+        if args[:2] == ["log", "-z"] and "--no-color" in args and f"{STUB_BASE}..{STUB_HEAD}" in args \
+                and any(a.startswith("--format=") for a in args):
+            return 0, STUB["log"].encode()
         if args[:2] == ["merge-base", "--is-ancestor"] and len(args) == 4:
             self.asked.append(args[2])
-            return (0 if args[2] in self.ancestors else 1), b""
+            return (128 if self.cut else 0 if args[2] in self.ancestors else 1), b""
         if args == ["rev-parse", "--is-shallow-repository"]:
-            return 0, b"false\n"
+            return 0, b"true\n" if self.cut else b"false\n"
         self.unexpected.append(args)
         return 128, b""
 
@@ -183,9 +220,10 @@ class GitStub:
 class RepoCase(unittest.TestCase):
     maxDiff = None
 
-    def build(self, edit=None, relink=None):
+    def build(self, edit=None, relink=None, sign=True, body=BODY):
         """(repo, env): the base commit plus a top commit adding the real evidence folders, changed by `edit`
-        (on the contents) and then by `relink` (on the files written, to commit a symlink in place of one)."""
+        (on the contents) and then by `relink` (on the files written, to commit a symlink in place of one);
+        `sign` is whether that top commit carries a Signed-off-by trailer."""
         base_dir, base = base_repo()
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -206,9 +244,9 @@ class RepoCase(unittest.TestCase):
         if relink:
             relink(repo)
         git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-s", "-m", "evidence")
+        git(repo, "commit", "-q", *(["-s"] if sign else []), "-m", "evidence")
         return repo, {"BASE_SHA": base, "HEAD_SHA": git(repo, "rev-parse", "HEAD"), "PR_NUMBER": "7",
-                      "PR_BODY": "Closes #1", "CI_RESULT": "success"}
+                      "PR_BODY": body, "CI_RESULT": "success"}
 
     def tiny_repo(self):
         """(repo, [first sha, second sha]): two commits that touch only a note."""
@@ -243,16 +281,25 @@ class RepoCase(unittest.TestCase):
         with mock.patch.dict(os.environ, GIT_ENV):
             self.assertEqual(mod.run(repo, env)["checks"], expected(delta))
 
+    def expect(self, case, root, env, delta=None, flags=(False, False), git=None):
+        """Run the validator; each of the 17 checks and the two flags is compared on its own, and a difference is
+        reported under the name of the case and of the check."""
+        with mock.patch.dict(os.environ, GIT_ENV):
+            out = prevalidate().run(root, env, git=git)
+        for found, wanted in zip(out["checks"], expected(delta)):
+            with self.subTest(case=case, check=wanted["id"]):
+                self.assertEqual(found, wanted)
+        with self.subTest(case=case, check="flags"):
+            self.assertEqual((out["behaviour_change"], out["touches_validation"]), flags)
+
 
 class StartTests(RepoCase):
     def test_real_evidence_with_a_stubbed_git_passes_every_check_that_exists(self):
         mod = prevalidate()
         git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]])
-        env = {"BASE_SHA": STUB_BASE, "HEAD_SHA": STUB_HEAD, "PR_NUMBER": "7", "PR_BODY": "Closes #1",
-               "CI_RESULT": "success"}
-        out = mod.run(ROOT, env, git=git_stub)
+        out = mod.run(ROOT, STUB_ENV, git=git_stub)
         self.assertEqual(git_stub.unexpected, [])
-        self.assertEqual(out["checks"], expected())
+        self.assertEqual(out["checks"], expected({"diff_size": STUB_SIZE}))
         self.assertEqual((out["behaviour_change"], out["touches_validation"], out["pr_number"], out["head_sha"]),
                          (True, False, 7, STUB_HEAD))
         self.assertIn(STUB["tool_commit"], git_stub.asked)  # the ancestry of the real run was really asked
@@ -315,7 +362,7 @@ class EvidenceLevelTests(RepoCase):
         outside = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, outside, True)
         (outside / "x.py").write_text("X = 1\n")  # sources the walk of the plugin folder would never list
-        self.case(delta={"source_digest": ("unknown", 3)},  # one per evidence folder, all against the same digest
+        self.case(delta={"source_digest": ("unknown", 3), "diff_size": ("ok", 1)},  # 3: one per evidence folder; 1: the committed link
                   relink=lambda repo: (repo / PYP / "ue_agent_qa/extra").symlink_to(outside))
 
     def test_a_manifest_that_is_a_symlink_is_refused_even_with_the_same_bytes(self):
@@ -330,6 +377,18 @@ class EvidenceLevelTests(RepoCase):
     def test_a_manifest_above_64_kib_is_refused_even_when_the_extra_bytes_are_spaces(self):
         self.case(lambda runs, *_: runs[SAVE].update({"manifest.json": runs[SAVE]["manifest.json"].ljust(65537)}),
                   {"manifest_valid": ("mismatch", 1)} | AFTER_MANIFEST)
+
+    def test_a_run_folder_that_is_a_symlink_directly_under_evidence_is_judged(self):
+        outside = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+
+        def relink(repo):
+            shutil.copytree(repo / "evidence" / PASS, outside / "run")
+            (repo / "evidence" / NEW).symlink_to(outside / "run")
+        repo, env = self.build(relink=relink)
+        with mock.patch.dict(os.environ, GIT_ENV):
+            found = {c["id"]: (c["status"], c["count"]) for c in prevalidate().run(repo, env)["checks"]}
+        self.assertEqual(found["manifest_valid"], ("mismatch", 1), "a symlink in place of a run folder is out of scope")
 
 
 class ManifestRuleTests(unittest.TestCase):
@@ -354,6 +413,126 @@ class ManifestRuleTests(unittest.TestCase):
         manifest = self.manifest()
         manifest["files"][0]["name"] = "other.png"
         self.refused(manifest, "files.0.name")
+
+
+class FormLevelTests(RepoCase):
+    def minimal(self, change=None, body=BODY, ci="success"):
+        """(repo, env): a signed base commit (a note, a test file with two asserts, the real visual defaults) and a signed
+        top commit that applies `change(repo)`, by default a rewrite of the note; no evidence is added."""
+        repo = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, repo, True)
+        git(repo, "init", "-q")
+        visual = PYP + "ue_agent_qa/core/visual.py"
+        for name, text in [(visual, (PY / "ue_agent_qa/core/visual.py").read_text(encoding="utf-8")),
+                           ("tests/test_sample.py", TWO_ASSERTS), ("docs/note.md", "one\n")]:
+            writes(name, lambda _: text)(repo)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-s", "-m", "base")
+        base = git(repo, "rev-parse", "HEAD")
+        (change or writes("docs/note.md", lambda _: "two\n"))(repo)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-s", "-m", "change")
+        return repo, STUB_ENV | {"BASE_SHA": base, "HEAD_SHA": git(repo, "rev-parse", "HEAD"), "PR_BODY": body, "CI_RESULT": ci}
+
+    def check(self, case, delta=None, flags=(False, False), **kind):
+        repo, env = self.minimal(**kind)
+        self.expect(case, repo, env, delta, flags)
+
+    def test_a_small_signed_change_with_a_full_body_and_a_green_run_passes_the_first_eight_checks(self):
+        self.check("small valid change", {"diff_size": ("ok", 2)})
+
+    def test_more_than_400_changed_lines_is_a_mismatch_and_the_count_is_the_total(self):
+        def big(runs, repo, base):
+            writes("docs/big.md", lambda _: "line\n" * 401)(repo)
+        repo, env = self.build(big)
+        self.expect("401 changed lines", repo, env, {"diff_size": ("mismatch", 401)})
+
+    def test_a_commit_without_a_signed_off_trailer_is_missing(self):
+        repo, env = self.build(sign=False)
+        self.expect("commit without a trailer", repo, env, {"signed_off": ("missing", 1)})
+
+    def test_a_section_with_only_a_comment_is_missing(self):
+        repo, env = self.build(body=edit_body("Ran the unit tests of the validator before and after the change.", "<!-- the tests -->"))
+        self.expect("tests section with only a comment", repo, env, {"template_sections": ("missing", 1)})
+
+    def test_a_changed_visual_default_is_suspect_and_a_plugin_change_without_evidence_is_missing(self):
+        change = writes(PYP + "ue_agent_qa/core/visual.py",
+                        lambda text: re.sub(r"(DEFAULT_MAX_CHANGED_RATIO = ).*", r"\g<1>0.5", text, count=1))
+        self.check("changed visual default", {"visual_defaults": ("suspect", 2), "evidence_present": ("missing", 1),
+                                              "diff_size": ("ok", 2)}, (True, True), change=change)
+
+    def test_an_added_skip_marker_is_suspect(self):
+        self.check("added skip marker", {"skip_markers": ("suspect", 1), "diff_size": ("ok", 1)},
+                   change=writes("tests/test_sample.py", lambda text: "@pytest.mark." + SKIP + "\n" + text))
+
+    def test_fewer_asserts_than_before_is_suspect(self):
+        self.check("two asserts down to one", {"assert_balance": ("suspect", 1), "diff_size": ("ok", 1)},
+                   change=writes("tests/test_sample.py", lambda text: text.replace("    assert 2 == 2\n", "")))
+
+    def test_only_a_green_run_passes_and_only_a_failed_one_is_a_mismatch(self):
+        repo, env = self.minimal()
+        for ci, want in [("failure", ("mismatch", 1)), ("", ("unknown", 1)), ("cancelled", ("unknown", 1)),
+                         (" success ", ("unknown", 1))]:
+            self.expect(f"CI result {ci!r}", repo, env | {"CI_RESULT": ci}, {"diff_size": ("ok", 2), "ci_result": want})
+
+    def test_a_plugin_change_without_an_issue_number_or_evidence_is_missing_twice(self):
+        self.check("plugin change, no issue number", {"linked_issue": ("missing", 1), "evidence_present": ("missing", 1),
+                                                      "diff_size": ("ok", 1)}, (True, False),
+                   body=edit_body("Closes #1", "No issue yet."),
+                   change=writes(PYP + "ue_agent_qa/toolsets/visual.py", lambda _: "X = 1\n"))
+
+    def test_a_history_that_cannot_be_walked_leaves_the_ancestry_unknown_and_asks_git_nothing_unforeseen(self):
+        git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]], cut=True)
+        self.expect("shallow history", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, "commit_ancestry": ("unknown", 3)},
+                    (True, False), git_stub)
+        self.assertEqual(git_stub.unexpected, [])
+
+    def test_a_body_above_64_kib_leaves_the_template_unknown(self):
+        self.check("body above 64 KiB", {"template_sections": ("unknown", 1), "diff_size": ("ok", 2)}, body=BODY + "x" * 65536)
+
+    def test_a_missing_body_is_missing_sections_and_not_an_internal_error(self):
+        repo, env = self.minimal()
+        del env["PR_BODY"]
+        self.expect("no body at all", repo, env, {"template_sections": ("missing", 6), "diff_size": ("ok", 2)})
+
+    def test_a_second_run_in_the_same_process_judges_its_own_range(self):
+        for case, text in [("first run", "two\n"), ("second run", "three\n")]:
+            repo, env = self.minimal(writes("docs/note.md", lambda _, text=text: text))
+            self.expect(case, repo, env, {"diff_size": ("ok", 2)})
+
+    def test_a_byte_that_is_not_utf_8_in_a_diff_does_not_stop_the_run(self):
+        change = lambda repo: (repo / "tests/test_sample.py").write_bytes(TWO_ASSERTS.encode() + b"# caf\xff\n")
+        self.check("a stray byte in a diff line", {"diff_size": ("ok", 1)}, change=change)
+
+    def test_a_git_call_that_fails_leaves_its_check_unknown_and_never_ok(self):
+        for word, check, count in [("--numstat", "diff_size", 0), ("log", "signed_off", 1), ("*.py", "skip_markers", 1),
+                                   ("tests/*.py", "assert_balance", 1), (PYP + "ue_agent_qa/core/visual.py", "visual_defaults", 1)]:
+            git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]], fail=word)
+            self.expect(f"{word} fails", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, check: ("unknown", count)}, (True, False), git_stub)
+            self.assertEqual(git_stub.unexpected, [])
+
+    def test_an_exception_in_one_check_leaves_only_that_check_unknown_and_names_it_on_stderr(self):
+        prevalidate()  # puts tools/ on the path, so that the module can be patched by name
+        git_stub, stderr = GitStub(STUB["name_status"], [STUB["tool_commit"]]), io.StringIO()
+        with mock.patch("prevalidate_form.skip_markers", side_effect=ValueError("text of the body")), contextlib.redirect_stderr(stderr):
+            self.expect("skip_markers raises", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, "skip_markers": ("unknown", 1)}, (True, False), git_stub)
+        self.assertEqual(stderr.getvalue(), "prevalidate: skip_markers: ValueError\n")
+
+
+class StubTests(unittest.TestCase):
+    def test_the_stub_answers_only_the_exact_ranges_and_options_and_records_any_other_call(self):
+        spans, dots = f"{STUB_BASE}...{STUB_HEAD}", f"{STUB_BASE}..{STUB_HEAD}"
+        patch, safe = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames"], ["--no-renames", "--no-ext-diff"]
+        for name, args in [("numstat over two dots", ["diff", "--numstat", "-z", *safe, "--no-textconv", dots, "--"]),
+                           ("patch over two dots", [*patch, dots, "--", "*.py"]),
+                           ("log over three dots", ["log", "-z", "--no-color", "--format=x", spans, "--"]),
+                           ("numstat that follows renames", ["diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", spans, "--"]),
+                           ("patch that follows renames", [*patch[:5], spans, "--", "*.py"]),
+                           ("a call nobody foresaw", ["status"])]:
+            with self.subTest(name):
+                git_stub = GitStub([], [])
+                self.assertNotEqual(git_stub(args)[0], 0)
+                self.assertEqual(git_stub.unexpected, [args])
 
 
 class ReplayLevelTests(RepoCase):
@@ -430,11 +609,11 @@ class CommandLineTests(RepoCase):
 
     def test_the_file_is_sorted_compact_json_and_the_exit_is_0(self):
         repo, (base, head) = self.tiny_repo()
-        code, out, _ = self.main({"BASE_SHA": base, "HEAD_SHA": head, "PR_NUMBER": "7"}, repo=repo)
+        code, out, _ = self.main(STUB_ENV | {"BASE_SHA": base, "HEAD_SHA": head}, repo=repo)
         text = out.read_text(encoding="utf-8")
         self.assertEqual(code, 0)
         self.assertEqual(text, json.dumps(json.loads(text), sort_keys=True, separators=(",", ":")))
-        self.assertEqual(json.loads(text)["checks"], expected())
+        self.assertEqual(json.loads(text)["checks"], expected({"diff_size": ("ok", 2)}))  # one line out, one line in
 
     def test_an_unreadable_capture_leaves_no_text_of_the_pull_request_on_stderr(self):
         repo, env = self.build(lambda runs, *_: replace(runs[PASS], "capture.png", BROKEN_PNG))
@@ -460,7 +639,8 @@ class IsolationTests(unittest.TestCase):
         tmp = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "tools").mkdir()
-        shutil.copy2(ROOT / "tools/prevalidate.py", tmp / "tools/prevalidate.py")
+        for name in ("prevalidate.py", "prevalidate_form.py"):  # the validator and the module it imports
+            shutil.copy2(ROOT / "tools" / name, tmp / "tools" / name)
         package = tmp / PYP / "ue_agent_qa"
         shutil.copytree(PY / "ue_agent_qa/core", package / "core", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         shutil.copy2(PY / "ue_agent_qa/__init__.py", package / "__init__.py")
@@ -480,7 +660,7 @@ class IsolationTests(unittest.TestCase):
 class ScopeTests(unittest.TestCase):
     def test_the_validation_flag_covers_what_the_first_step_runs_or_trusts(self):
         mod = prevalidate()
-        env = {"BASE_SHA": STUB_BASE, "HEAD_SHA": STUB_HEAD, "PR_NUMBER": "7", "PR_BODY": "Closes #1", "CI_RESULT": "success"}
+        env = STUB_ENV
         for status, path, touches in [
                 ("M", ".gitattributes", True), ("M", "tests/.gitattributes", True),
                 ("M", "Demo/UEAgentQA/baselines/demo_front.png", True), ("A", "Demo/UEAgentQA/baselines", True),

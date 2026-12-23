@@ -3,10 +3,13 @@
 Every function takes literal text and returns (status, count); nothing here runs git or reads a file. The module is
 imported inside form(), so a missing module fails each test with a clear message and not as one collection error."""
 
+import contextlib
 import importlib
+import io
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PY = "Demo/Plugins/UEAgentQAToolsets/Content/Python/"
@@ -66,6 +69,7 @@ class TemplateSectionsTests(Table):
             ("a comment over two lines", (make_body({"Tests": "<!--\nc\n-->"}),), ("missing", 1)),
             ("only blanks", (make_body({"Evidence": " \n\t\n"}),), ("missing", 1)),
             ("a section left out", (make_body({"AI disclosure": None}),), ("missing", 1)),
+            ("a comment that is never closed counts as text", (make_body({"Tests": "<!-- never closed"}),), ("ok", 0)),
             ("two sections left out", (make_body({"Tests": None, "Evidence": None}),), ("missing", 2)),
             ("a title with an extra space", (make_body().replace("## Tests", "##  Tests"),), ("missing", 1)),
             ("an empty body", ("",), ("missing", 6)),
@@ -84,6 +88,7 @@ class LinkedIssueTests(Table):
                  ("text without a number", (linked("no number here"), True), ("missing", 1)),
                  ("a hash without digits", (linked("#abc"), True), ("missing", 1)),
                  ("a number outside the section", (elsewhere("See #12"), True), ("missing", 1)),
+                 ("a number inside a comment counts", (linked("<!-- #12 -->"), True), ("ok", 0)),
                  ("a closing word glued to the hash", (elsewhere("Closes#5"), True), ("missing", 1)),
                  ("a word that ends in a keyword", (elsewhere("prefix #5, disclosed #6"), True), ("missing", 1)),
                  ("above 64 KiB with a behaviour change", (make_body({"Risks and limits": "x" * LIMIT}), True), ("unknown", 1)),
@@ -103,6 +108,8 @@ class SignedOffTests(Table):
             ("a second trailer matches", (commit(me, other, "Me <me@example.invalid>"),), ("ok", 0)),
             ("no trailer", (commit(me),), ("missing", 1)),
             ("only another email", (commit(me, other),), ("mismatch", 1)),
+            ("a trailer without angle brackets", (commit(me, "Me me@example.invalid"),), ("mismatch", 1)),
+            ("a record without its three fields", ("a" * 40 + "\x1f" + me + "\0",), ("unknown", 1)),
             ("two without a trailer", (commit(me, sha="1" * 40) + commit(me, sha="2" * 40),), ("missing", 2)),
             ("one of each", (commit(me, "Me <me@example.invalid>", sha="1" * 40) + commit(me, sha="2" * 40) + commit(me, other, sha="3" * 40),), ("mismatch", 2)),
             ("git failed", (None,), ("unknown", 1))])
@@ -117,6 +124,7 @@ class DiffSizeTests(Table):
             ("exactly 400", (line(399, 1),), ("ok", 400)),
             ("401 in one file", (line(400, 1),), ("mismatch", 401)),
             ("401 over two files", (line(200, 0) + line(200, 1, "b.md"),), ("mismatch", 401)),
+            ("a malformed record", (line(1, 1) + "not a numstat record\0",), ("unknown", 0)),
             ("a binary file counts 0", (line("-", "-", "a.png") + line(400, 0),), ("ok", 400)),
             ("git failed", (None,), ("unknown", 0))])
 
@@ -206,6 +214,30 @@ class FormChecksTests(unittest.TestCase):
         got = mod.form_checks(dict.fromkeys(self.OUTPUTS), "", "", True)
         self.assertEqual([tuple(p) for p in got], [("missing", 6), ("missing", 1), ("unknown", 1), ("unknown", 0),
                                                    ("unknown", 1), ("unknown", 1), ("unknown", 1), ("unknown", 1)])
+
+    BODY = make_body({"Linked issue": "Closes #1"})
+    CHECKS = ("template_sections", "linked_issue", "signed_off", "diff_size", "ci_result", "skip_markers",
+              "assert_balance", "visual_defaults")
+
+    def test_a_check_that_raises_is_unknown_and_is_named_to_the_injected_report_only(self):
+        mod = form()
+        for position, name in enumerate(self.CHECKS):
+            with self.subTest(name):
+                seen = []
+                with mock.patch.object(mod, name, side_effect=ValueError("text of the body")):
+                    got = mod.form_checks(self.OUTPUTS, self.BODY, "success", True, report=lambda check, err: seen.append((check, type(err).__name__)))
+                want = [("ok", 0)] * 3 + [("ok", 2)] + [("ok", 0)] * 4
+                want[position] = ("unknown", 0 if name == "diff_size" else 1)
+                self.assertEqual([tuple(p) for p in got], want)
+                self.assertEqual(seen, [(name, "ValueError")])
+
+    def test_without_a_report_a_check_that_raises_is_still_unknown_and_nothing_is_printed(self):
+        mod, out, err = form(), io.StringIO(), io.StringIO()
+        with mock.patch.object(mod, "skip_markers", side_effect=ValueError("text of the body")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            got = mod.form_checks(self.OUTPUTS, self.BODY, "success", True)
+        self.assertEqual([tuple(p) for p in got], [("ok", 0)] * 3 + [("ok", 2), ("ok", 0), ("unknown", 1), ("ok", 0), ("ok", 0)])
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
 
 
 if __name__ == "__main__":
