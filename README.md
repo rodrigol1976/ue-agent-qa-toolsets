@@ -46,14 +46,14 @@ Captures the viewport at the camera pose stored with the reference `name` and co
 - `max_changed_ratio`: the largest share of changed pixels that still passes, from 0 to 1.
 - `pixel_tolerance`: a pixel counts as changed when its largest channel difference, alpha included, is above this value, from 0 to 255.
 - Bad thresholds, a bad name, a missing half of the reference or an invalid sidecar raise an error before anything is captured or written.
-- Writes `<Project>/Saved/UEAgentQA/visual/<run_id>/`: `verdict.json`, the capture `<name>.png` with its sidecar `<name>.json` when there is an image, the difference image `<name>.diff.png` for `pass` and `fail` (changed pixels in red over a dim grey copy of the capture), and the evidence `manifest.json`.
+- Writes `<Project>/Saved/UEAgentQA/visual/<run_id>/` with fixed file names: `verdict.json`, the capture `capture.png` with its sidecar `capture.json` when there is an image, the difference image `diff.png` for `pass` and `fail` (changed pixels in red over a dim grey copy of the capture), and the evidence `manifest.json`. The reference name appears only inside the files (`name` in `verdict.json`, `command.arguments.name` in the manifest), so any valid reference name is safe.
 
 ### Reading the verdict
 
 The result starts with `summary`, one line that begins with the verdict, such as `pass: 12 of 921600 pixels changed`. `verdict` is one of:
 
 - `pass`: the changed-pixel ratio is at most `max_changed_ratio`.
-- `fail`: the ratio is above it. `metrics` holds `changed_pixels`, `total_pixels`, `changed_ratio` and `max_channel_delta`; the difference image shows where.
+- `fail`: the ratio is above it. `metrics` holds `changed_pixels`, `total_pixels`, `changed_ratio`, `mean_abs_error` (the mean absolute difference of the red, green and blue channels, from 0 to 255) and `max_channel_delta`; the difference image shows where.
 - `incomparable`: the images could not be compared fairly, so there is no `metrics` and no difference image. `reason` says why, and the first that applies wins:
   - `capture_failed`: the engine returned no usable image (or the capture tool failed).
   - `map_mismatch`: the open level is not the one the reference was saved in.

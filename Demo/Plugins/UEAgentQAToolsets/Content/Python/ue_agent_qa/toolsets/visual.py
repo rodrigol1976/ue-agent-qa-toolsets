@@ -38,7 +38,7 @@ def capture_in_game_view(payload, call=call_native):
         editor.editor_set_game_view(before)
 
 
-def save_baseline_at(name, overwrite=False, *, baselines_dir=None):
+def save_baseline_at(name, overwrite=False, *, baselines_dir=None, visual_dir=None, capture=None):
     """Capture the viewport at the current pose and save it as the reference ``name``; return JSON."""
     name = ids.validate_name(name)
     verdict.check_overwrite(overwrite)
@@ -47,12 +47,12 @@ def save_baseline_at(name, overwrite=False, *, baselines_dir=None):
     if not overwrite and (os.path.exists(png_path) or os.path.exists(json_path)):
         raise FileExistsError("baseline %r exists; pass overwrite=True to replace it" % name)
     pose = call_native(_EDITOR_APP, "GetCameraTransform", {})
-    value = capture_in_game_view(native.capture_payload(pose))
+    value = (capture_in_game_view if capture is None else capture)(native.capture_payload(pose))
     image, fov = _image_and_fov(value)
     if image is None:
         raise NativeToolError("%s: no usable image, nothing saved" % _CAPTURE_NATIVE)
-    run_id, run_dir = _reserve_run(_visual_dir())
     data = _sidecar("../UEAgentQA/baselines/%s.png" % name, name, value, image, fov, pose)
+    run_id, run_dir = _reserve_run(_visual_dir() if visual_dir is None else visual_dir)
     os.makedirs(baselines, exist_ok=True)
     mode = "wb" if overwrite else "xb"
     _write(png_path, png.encode_png(image.width, image.height, image.pixels), mode)
@@ -82,7 +82,6 @@ def compare_at(name, max_changed_ratio=0.001, pixel_tolerance=8, *, baselines_di
     if "native_transform" not in entry or "camera_fov" not in entry:
         raise sidecar.SidecarError("provenance", "must start with an entry holding native_transform and camera_fov")
     transform = entry["native_transform"]
-    run_id, run_dir = _reserve_run(_visual_dir() if visual_dir is None else visual_dir)
     try:
         value = (capture_in_game_view if capture is None else capture)(native.capture_payload(transform))
     except (NativeToolError, NativeToolPending):
@@ -91,15 +90,16 @@ def compare_at(name, max_changed_ratio=0.001, pixel_tolerance=8, *, baselines_di
     result, diff = verdict.assemble(name=name, baseline=baseline, baseline_sidecar=reference, capture=image,
                                     capture_fov=fov, current_map=_current_map(),
                                     max_changed_ratio=max_changed_ratio, pixel_tolerance=pixel_tolerance)
+    run_id, run_dir = _reserve_run(_visual_dir() if visual_dir is None else visual_dir)
     files = [("baseline", "baselines", png_path), ("baseline_sidecar", "baselines", json_path)]
     if image is not None:
-        image_rel = "UEAgentQA/visual/%s/%s.png" % (run_id, name)
-        files += [("capture", "run", _write(os.path.join(run_dir, name + ".png"),
+        image_rel = "UEAgentQA/visual/%s/capture.png" % run_id
+        files += [("capture", "run", _write(os.path.join(run_dir, "capture.png"),
                                             png.encode_png(image.width, image.height, image.pixels))),
-                  ("capture_sidecar", "run", _write(os.path.join(run_dir, name + ".json"), sidecar.dumps_sidecar(
+                  ("capture_sidecar", "run", _write(os.path.join(run_dir, "capture.json"), sidecar.dumps_sidecar(
                       _sidecar(image_rel, name, value, image, fov, transform))))]
     if diff is not None:
-        files.append(("diff", "run", _write(os.path.join(run_dir, name + ".diff.png"),
+        files.append(("diff", "run", _write(os.path.join(run_dir, "diff.png"),
                                             png.encode_png(diff.width, diff.height, diff.pixels))))
     files.append(("verdict", "run", _write(os.path.join(run_dir, "verdict.json"),
                                            json.dumps(result, indent=2).encode("utf-8") + b"\n")))
