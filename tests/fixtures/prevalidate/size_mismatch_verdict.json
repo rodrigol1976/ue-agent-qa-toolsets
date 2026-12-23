@@ -1,0 +1,13 @@
+{
+  "summary": "incomparable: size_mismatch",
+  "schema": "ue-agent-qa.visual-verdict",
+  "schema_version": 1,
+  "name": "demo_front",
+  "verdict": "incomparable",
+  "reason": "size_mismatch",
+  "metrics": null,
+  "threshold": {
+    "max_changed_ratio": 0.0010000000474974513,
+    "pixel_tolerance": 8
+  }
+}

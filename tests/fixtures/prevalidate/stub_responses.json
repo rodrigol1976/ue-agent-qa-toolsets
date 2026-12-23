@@ -1,0 +1,11 @@
+{
+  "name_status": [
+    ["M", "Demo/Plugins/UEAgentQAToolsets/Content/Python/ue_agent_qa/toolsets/visual.py"],
+    ["A", "evidence/README.md"],
+    ["A", "evidence/20261223T044547Z/manifest.json"],
+    ["A", "evidence/20261223T044823Z/manifest.json"],
+    ["A", "evidence/20261223T045119Z/manifest.json"],
+    ["D", "evidence/20261223T045526Z/verdict.json"]
+  ],
+  "tool_commit": "d9dc393e21dd5fcd4064b2b8a6dc6edf8e6095c3"
+}

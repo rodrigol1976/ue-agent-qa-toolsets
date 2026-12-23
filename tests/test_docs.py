@@ -7,8 +7,9 @@ import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-__unittest = True  # a failure shows only its message, without this module's frames
 ENTRY = "Demo/Plugins/UEAgentQAToolsets"
+PLUGINS = ["ModelContextProtocol", "ToolsetRegistry", "EditorToolset", "AutomationTestToolset", "PythonScriptPlugin",
+           "UEAgentQAToolsets"]  # all six named in one list item, not scattered over the section
 # The author reviewed and understands the code; the tests pass, with editor proof; the AI use is declared.
 AI_CONDITIONS = [("review", "understand"), ("test", "pass", "editor"), ("declar",)]
 # One list item each: file path (no inline image); same machine and viewport size only; Saved/UEAgentQA/ written
@@ -96,11 +97,10 @@ class ReadmeTest(DocTest):
         self.check("v0.2 scope", ["test report", "audit"])
 
     def test_readme_installation_names_the_plugins_and_how_the_server_starts(self):
-        wanted = [ENTRY, "Plugins/", "ModelContextProtocol", "ToolsetRegistry", "EditorToolset",
-                  "AutomationTestToolset", "PythonScriptPlugin", "UEAgentQAToolsets", "StartServer"]
+        wanted = [ENTRY, "Plugins/", "StartServer"]
         loose = [line.strip() for line in self.section("Installation").splitlines()
                  if "MCPClientToolset" in line and not re.search(r"\bnot\b", line, re.I)]
-        self.check("Installation", wanted, mask=ENTRY,
+        self.check("Installation", wanted, mask=ENTRY, groups=[PLUGINS],
                    extra=[f"'## Installation' names MCPClientToolset without saying 'not': {line!r}" for line in loose])
 
     def test_readme_usage_names_the_baseline_tools_and_the_camera_call(self):
