@@ -12,7 +12,8 @@ write. Nothing from the pull request reaches stderr: only fixed messages, check 
 
 Level 2 checks that the evidence is coherent: the manifest, the size and hash of each file, the digest of the plugin
 sources, the ancestry of the tool commit and the determinism pair. Level 3 replays each compare run from its inputs
-and compares the verdict and the diff image. The form checks of level 1 are not built yet and say "unknown".
+and compares the verdict and the diff image. Level 1 judges the form of the pull request: its body, the CI result and
+five git calls over the commit range.
 """
 import hashlib
 import json
@@ -25,12 +26,16 @@ from pathlib import Path
 
 PLUGIN = "Demo/Plugins/UEAgentQAToolsets/"
 PY = PLUGIN + "Content/Python/"
+_HERE = str(Path(__file__).resolve().parent)  # python -I leaves the folder of the script out of sys.path
+if _HERE not in sys.path:
+    sys.path.append(_HERE)
 _SOURCES = str(Path(__file__).resolve().parents[1] / PY)
 if _SOURCES not in sys.path:
     sys.path.append(_SOURCES)
 
 from ue_agent_qa.core import ids, png, sidecar, verdict  # the pure core only: never unreal nor the toolsets
 from ue_agent_qa.core.manifest import MAX_MANIFEST_BYTES, ManifestError, loads_manifest, result_digest, source_digest
+import prevalidate_form  # level 1, the pure form checks next to this file
 
 SCHEMA, SCHEMA_VERSION = "ue-agent-qa.prevalidation", 1
 IDS = ("template_sections", "linked_issue", "signed_off", "diff_size", "ci_result", "skip_markers", "assert_balance",
@@ -88,9 +93,10 @@ def run(root, env, git=None):
     changed = _changed(out)
     behaviour = any(path.startswith(PLUGIN) and not path.startswith(TESTS) for _, path in changed)
     touches = any(_touches_validation(path) for _, path in changed)
-    scope = sorted({path.split("/")[1] for status, path in changed
-                    if status[:1] in ("A", "M", "T") and path.startswith("evidence/") and path.count("/") >= 2})
-    states = {name: ("unknown", 0 if name == "diff_size" else 1) for name in IDS[:8]}  # level 1 is not built yet
+    scope = sorted({path.split("/")[1] for status, path in changed if status[:1] in ("A", "M", "T")
+                    and path.startswith("evidence/") and (path.count("/") >= 2 or _is_run_id(path.split("/")[1]))})
+    states = dict(zip(IDS[:8], prevalidate_form.form_checks(_form_outputs(git, base, head), env.get("PR_BODY", ""),
+                                                            env.get("CI_RESULT", ""), behaviour, report=_report)))
     states["evidence_present"] = ("missing", 1) if behaviour and not scope else ("ok", 0)
     states.update((name, _worst(found)) for name, found in _Evidence(root, git, head).judge(scope).items())
     return {"schema": SCHEMA, "schema_version": SCHEMA_VERSION, "pr_number": int(number), "head_sha": head,
@@ -334,6 +340,26 @@ def _git_at(root):
             return -1, b""
         return done.returncode, done.stdout
     return git
+
+
+def _form_outputs(git, base, head):
+    """{key: text} of the five git calls of the form checks, None for a call that failed; the argument lists are
+    copied with the range in place of "{range}", never changed in place."""
+    form, found = prevalidate_form, {}
+    for key, argv, dots in (("numstat", form.NUMSTAT_ARGV, "..."), ("diff_python", form.DIFF_PYTHON_ARGV, "..."),
+                            ("diff_tests", form.DIFF_TESTS_ARGV, "..."), ("diff_visual", form.DIFF_VISUAL_ARGV, "..."),
+                            ("log", form.LOG_ARGV, "..")):
+        rc, out = git([base + dots + head if arg == "{range}" else arg for arg in argv])
+        found[key] = out.decode("utf-8", "surrogateescape") if rc == 0 else None
+    return found
+
+
+def _is_run_id(name):
+    try:
+        ids.validate_run_id(name)
+    except ValueError:
+        return False
+    return True
 
 
 def _changed(out):
