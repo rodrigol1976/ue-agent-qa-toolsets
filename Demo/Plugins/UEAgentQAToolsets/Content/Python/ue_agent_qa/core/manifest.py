@@ -70,14 +70,31 @@ def source_digest(entries):
 
 
 def result_digest(verdict):
-    """sha256 hex of the sorted, compact JSON of the ``verdict``, ``reason`` and ``metrics`` of a verdict."""
+    """sha256 hex of the sorted, compact JSON of the ``verdict``, ``reason`` and pixel counts of a verdict.
+
+    The body is ``{"verdict": v, "reason": r, "metrics": {"changed_pixels": c, "total_pixels": t}}``,
+    with ``"metrics": null`` when the verdict has none (``incomparable``). The fine metrics
+    (``changed_ratio``, ``mean_abs_error``, ``max_channel_delta``), the thresholds and any other key
+    stay out, so capture noise below the pixel tolerance leaves the digest unchanged. ``metrics``
+    is an object or ``None``; each count is required and is an ``int``, never a ``bool``.
+    """
     if not isinstance(verdict, dict):
         raise ManifestError("bad_type", "verdict")
-    body = {}
     for key in ("verdict", "reason", "metrics"):
         if key not in verdict:
             raise ManifestError("missing", "verdict." + key)
-        body[key] = verdict[key]
+    metrics, counts = verdict["metrics"], ("changed_pixels", "total_pixels")
+    if metrics is not None:
+        if not isinstance(metrics, dict):
+            raise ManifestError("bad_type", "verdict.metrics")
+        for key in counts:
+            if key not in metrics:
+                raise ManifestError("missing", "verdict.metrics." + key)
+        for key in counts:
+            if type(metrics[key]) is bool or not isinstance(metrics[key], int):
+                raise ManifestError("bad_type", "verdict.metrics." + key)
+        metrics = {key: metrics[key] for key in counts}
+    body = {"verdict": verdict["verdict"], "reason": verdict["reason"], "metrics": metrics}
     text = json.dumps(body, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 

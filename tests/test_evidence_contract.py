@@ -50,8 +50,12 @@ def expected_digest(files):
     return sha("".join("%s\0%s\n" % (path, sha(files[path])) for path in sorted(files)))
 
 
-def verdict_text(verdict="pass", ratio=0.0):
-    return json.dumps({"verdict": verdict, "reason": "", "metrics": {"changed_ratio": ratio}}) + "\n"
+def verdict_text(verdict="pass", ratio=0.0, mean_abs_error=None):
+    """A verdict of 100 pixels; `ratio` sets the counts, `mean_abs_error` (when given) adds the fine metric."""
+    metrics = {"changed_pixels": round(ratio * 100), "total_pixels": 100, "changed_ratio": ratio}
+    if mean_abs_error is not None:
+        metrics["mean_abs_error"] = mean_abs_error
+    return json.dumps({"verdict": verdict, "reason": "", "metrics": metrics}) + "\n"
 
 
 def result_sha(text):
@@ -285,6 +289,21 @@ class RecordRunTests(Case):
         self.assertEqual([got[k]["result"]["status"] for k in ("1100", "1200")], ["pass", "fail"])
         self.assertEqual([item["role"] for item in got["1200"]["files"]],
                          ["baseline", "baseline_sidecar", "capture", "capture_sidecar", "diff", "verdict"])
+
+    def test_fine_metric_noise_keeps_pair_equal(self):
+        quiet = verdict_text("pass", 0.0, mean_abs_error=0.11353395936289283)
+        noisy = verdict_text("pass", 0.0, mean_abs_error=0.11427538565870139)
+        moved = verdict_text("pass", 0.01, mean_abs_error=0.11427538565870139)
+        self.assertNotEqual(quiet, noisy)
+        got = {hhmm: self.record(rid(hhmm), verdict=text)[0] for hhmm, text in (("1000", quiet), ("1100", noisy),
+                                                                              ("1200", moved))}
+        same = sha('{"metrics":{"changed_pixels":0,"total_pixels":100},"reason":"","verdict":"pass"}')
+        other = sha('{"metrics":{"changed_pixels":1,"total_pixels":100},"reason":"","verdict":"pass"}')
+        self.assertIsNone(got["1000"]["determinism"])
+        self.assertEqual(got["1100"]["determinism"], {"previous_run_id": rid("1000"), "equal": True,
+                                                     "previous_result_sha256": same, "result_sha256": same})
+        self.assertEqual(got["1200"]["determinism"], {"previous_run_id": rid("1100"), "equal": False,
+                                                     "previous_result_sha256": same, "result_sha256": other})
 
     def test_a_refused_manifest_leaves_no_manifest_and_no_leftover(self):
         known = {"capture.png", "capture.json", "diff.png", "verdict.json"}
