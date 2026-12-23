@@ -32,12 +32,12 @@ Contributions made with AI assistants are welcome under three conditions, with t
 
 ## Evidence
 
-Each tool run writes a folder `<Project>/Saved/UEAgentQA/visual/<run_id>/` with an evidence `manifest.json`: the command, the engine and host, the toolset commit and the sha256 of every file. Copy that folder byte for byte to `evidence/<run_id>/` in the pull request and edit nothing after the run; [evidence/README.md](evidence/README.md) is an example.
+Each tool run writes a folder `<Project>/Saved/UEAgentQA/visual/<run_id>/` with an evidence `manifest.json`: the command, the engine and host, the toolset commit and the sha256 of every file. Copy that folder byte for byte to `evidence/<run_id>/` in the pull request and edit nothing after the run; [evidence/README.md](evidence/README.md) is an example. Add the reference used, `Demo/UEAgentQA/baselines/<name>.png` and its `.json`, to the pull request too.
 
 The automatic pre-validation checks every pull request at three levels and comments on what is missing or cannot be proven:
 
 1. **Form:** the template is filled in; a behavior change links an issue; every commit has `Signed-off-by`; the change stays within about 400 lines; the CI without the editor is green; the diff disables no test and loosens no threshold.
-2. **Coherent evidence:** the manifest and its files are present, the manifest commit is the one of the pull request, the hashes match the files and the two determinism runs are equal.
+2. **Coherent evidence:** the manifest and its files are present, the evidence came from the pull request's code (its commit is in the pull request's history and its source digest matches that code), the hashes match the files and the two determinism runs are equal.
 3. **Recalculated claim (visual toolset):** the pure Python core recalculates the metric and the verdict from the attached capture and reference, and compares them with what the pull request declares.
 
 The pre-validation does not run Unreal. It shows that the evidence is complete, from the right commit and consistent, not that the capture came from the editor; the editor proof stays with human review.

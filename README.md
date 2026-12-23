@@ -23,7 +23,7 @@ These toolsets close that gap. Every tool returns evidence a reviewer, human or 
 1. **Visual regression from named cameras** (`VisualRegressionTools`). Capture from a saved, named camera position, compare against a stored reference, and return a verdict against a configurable threshold, with the diff image as proof.
 2. **Foundation.** A content-only plugin, with Python and no C++ module, around a pure core that never imports the editor.
 3. **Public CI without the editor.** The tests of the pure core run on every push to `main` and on every pull request.
-4. **Automatic pull request pre-validation.** Every pull request is checked against the rules and the evidence described in [CONTRIBUTING.md](CONTRIBUTING.md).
+4. **Automatic pull request pre-validation.** Every pull request gets a check of its form and its evidence at the three levels described in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## v0.2 scope
 
