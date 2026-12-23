@@ -2,7 +2,7 @@
 
 Agent-verifiable QA toolsets for the Unreal MCP plugin (Unreal Engine 5.8+).
 
-> **Status: pre-alpha.** Design is settled and v0.1 is in progress. Nothing here is ready to install yet. Watch the repository or open an issue if you want to follow along or help shape it.
+> **Status: v0.1.** This is the first usable version, and it is still experimental. Watch the repository or open an issue if you want to follow along or help shape it.
 
 ## Why
 
@@ -16,22 +16,43 @@ These toolsets close that gap. Every tool returns evidence a reviewer, human or 
 - **Read-only by default.** Audits never modify the project. Tools that write declare it, following the plugin's access-mode conventions.
 - **No arbitrary code execution.** No tool runs scripts or commands passed in by the caller.
 - **Build on what the engine ships.** Capture and test execution come from the toolsets Epic provides; this project adds verification on top instead of re-implementing them.
-- **Cross-platform.** Developed and tested on macOS as well as Windows.
+- **Cross-platform.** Developed and tested on macOS. Windows is not tested in v0.1.
 
 ## v0.1 scope
 
-1. **Visual regression from named cameras.** Capture from a saved, named camera position, compare against a stored reference, and return a verdict against a configurable threshold, with the diff image as proof.
-2. **Stable automation test report.** Normalize the engine's automation test results into a stable format for a verifier (JSON and JUnit XML): per-test outcome, the log of each failure, and a comparison between two runs.
-3. **Scene and asset audit (read-only).** Named rules over a level and its assets, such as actor and material counts, materials missing textures, actors outside folders, and implausible scale, each finding with the object path.
+1. **Visual regression from named cameras** (`VisualRegressionTools`). Capture from a saved, named camera position, compare against a stored reference, and return a verdict against a configurable threshold, with the diff image as proof.
+2. **Foundation.** A content-only plugin, with Python and no C++ module, around a pure core that never imports the editor.
+3. **Public CI without the editor.** The tests of the pure core run on every push to `main` and on every pull request.
+4. **Automatic pull request pre-validation.** Every pull request gets a check of its form and its evidence at the three levels described in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## v0.2 scope
+
+1. **Stable automation test report.** Normalize the engine's automation test results into a stable format for a verifier (JSON and JUnit XML): per-test outcome, the log of each failure, and a comparison between two runs.
+2. **Scene and asset audit (read-only).** Named rules over a level and its assets, such as actor and material counts, materials missing textures, actors outside folders, and implausible scale, each finding with the object path.
 
 ## Requirements
 
 - Unreal Engine 5.8 or newer.
 - On macOS with Xcode 26 or newer, the Metal Toolchain is a separate download. Without it, the editor fails to open the project with `cannot execute tool 'metal' due to missing Metal Toolchain`. Install it once with `xcodebuild -downloadComponent MetalToolchain`.
 
-## Visual regression tools
+## Installation
+
+1. Copy `Demo/Plugins/UEAgentQAToolsets` to `<Project>/Plugins/`.
+2. Enable these plugins in the project: `ModelContextProtocol`, `ToolsetRegistry`, `EditorToolset`, `AutomationTestToolset`, `PythonScriptPlugin` and `UEAgentQAToolsets`. Do not enable `MCPClientToolset`.
+3. Start the MCP server by hand: type `ModelContextProtocol.StartServer` in the **Cmd** field at the bottom of the editor. `bAutoStartServer` stays off, so the server never starts on its own.
+
+## Usage
 
 The toolset `VisualRegressionTools` has two tools. Both capture the active level viewport in game mode, so editor gizmos and icons stay out of the image, and put the game mode back to what it was afterwards, also when the capture fails. Neither tool moves the camera.
+
+From an MCP client:
+
+1. Place the editor camera at the pose to keep, for example with the `EditorToolset` tool `SetCameraTransform`.
+2. Call `save_baseline` with a `name`. The pose is stored with the reference.
+3. Later, call `compare_to_baseline` with the same `name`. It captures at the stored pose, wherever the editor camera is.
+4. Read the verdict and open the run folder it lists under `Saved/UEAgentQA/visual/`.
+
+[evidence/README.md](evidence/README.md) walks through a real run of these steps.
 
 ### `save_baseline(name, overwrite=False)` [access: WRITE]
 
@@ -82,9 +103,47 @@ Two limits are known:
 
 To check determinism, run `compare_to_baseline` twice on a scene that matches the baseline.
 
+## Known limitations
+
+- The tools return the capture and the difference image as file paths, not as inline images.
+- A reference image holds only on the same machine and at the same viewport size it was saved with.
+- `compare_to_baseline` is read-only, yet it writes evidence under `Saved/UEAgentQA/`, outside version control.
+- The Epic plugins this project builds on, such as `ModelContextProtocol` and `ToolsetRegistry`, are experimental in Unreal Engine 5.8.
+- The pull request pre-validation does not run Unreal: it shows that the evidence is complete, from the right commit and consistent, not that the capture came from the editor.
+- The capture uses the game view of the active viewport, so with more than one viewport open, only the active one is captured.
+
+## Development
+
+The tests without the editor use Python 3.11, as the CI does:
+
+```
+python3.11 -m venv .venv
+.venv/bin/python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.txt
+.venv/bin/python -m pytest -q
+.venv/bin/python -m compileall -q Demo/Plugins/UEAgentQAToolsets/Content/Python
+```
+
+The editor tests run headless, with `<UE>` for the engine folder and `<repo>` for this repository:
+
+```
+"<UE>/Engine/Binaries/Mac/UnrealEditor-Cmd" "<repo>/Demo/UEAgentQADemo.uproject" -ExecCmds="Automation RunTests UEAgentQA.Editor; Quit" -unattended -nullrhi -nosplash -nopause -nosound -stdout -FullStdOutLogOutput -testexit="Automation Test Queue Empty" -ReportExportPath="<repo>/Demo/Saved/UEAgentQA/automation"
+```
+
+The results are in `Demo/Saved/UEAgentQA/automation/index.json`.
+
+## AI-assisted contributions
+
+This project is developed with Claude (Claude Code), and its content is reviewed and tested like any other contribution. Contributions made with AI assistants are welcome under three conditions:
+
+1. Whoever opens the pull request has reviewed the code and understands it.
+2. The tests run and pass, in the editor when the change touches the editor, with the proof attached.
+3. The use of AI is declared in the pull request or in a commit trailer.
+
+They get the same review as any other pull request. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Roadmap
 
-- **v0.1:** the three toolsets above, a demonstration project, CI, and contributor guide.
+- **v0.1 and v0.2:** the scopes above.
 - **Next:** more audit rules, report history across runs, and interoperability with other community toolsets where metadata formats overlap.
 
 ## Related work
