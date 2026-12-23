@@ -24,7 +24,7 @@ The reference the runs use is versioned where the demo reads it: `Demo/UEAgentQA
 6. Move the cube of the level in the editor. Call `compare_to_baseline` again. Run `20261223T045526Z`.
 7. Undo the cube move with Cmd+Z. No tool call follows, so this step leaves no run.
 
-Both compares capture at the camera pose stored with the reference, so the editor camera moved in step 3 does not change the image. The camera stayed at (0, 0, 0) after the compares: the tool does not move it. The compares use the default thresholds, `pixel_tolerance` 8 and `max_changed_ratio` 0.001.
+All three compares capture at the camera pose stored with the reference, so the editor camera moved in step 3 does not change the image. The camera stayed at (0, 0, 0) after the compares: the tool does not move it. The compares use the default thresholds, `pixel_tolerance` 8 and `max_changed_ratio` 0.001.
 
 ## Runs
 
