@@ -24,6 +24,44 @@ These toolsets close that gap. Every tool returns evidence a reviewer, human or 
 2. **Stable automation test report.** Normalize the engine's automation test results into a stable format for a verifier (JSON and JUnit XML): per-test outcome, the log of each failure, and a comparison between two runs.
 3. **Scene and asset audit (read-only).** Named rules over a level and its assets, such as actor and material counts, materials missing textures, actors outside folders, and implausible scale, each finding with the object path.
 
+## Visual regression tools
+
+The toolset `VisualRegressionTools` has two tools. Both capture the active level viewport in game mode, so editor gizmos and icons stay out of the image, and put the game mode back to what it was afterwards, also when the capture fails. Neither tool moves the camera.
+
+### `save_baseline(name, overwrite=False)` [access: WRITE]
+
+Saves the current viewport as the reference image `name`.
+
+- `name`: lowercase letters, digits, `_` and `-`, starting with a letter or a digit, up to 64 characters.
+- `overwrite`: must be `true` to replace an existing reference; otherwise an existing reference is refused and left as it was.
+- Writes `<Project>/UEAgentQA/baselines/<name>.png` and its sidecar `<name>.json` (map, camera location and rotation, field of view, resolution and the camera transform the engine reported). Keep this folder under version control.
+- Records the run in `<Project>/Saved/UEAgentQA/visual/<run_id>/manifest.json`.
+- A capture without a usable image is an error, and nothing is saved.
+- Returns JSON with `summary`, `name`, `run_id`, `files` (relative to the project) and `resolution`.
+
+### `compare_to_baseline(name, max_changed_ratio=0.001, pixel_tolerance=8)` [access: READ]
+
+Captures the viewport at the camera pose stored with the reference `name` and compares it with the reference image. It writes only evidence, never the reference.
+
+- `max_changed_ratio`: the largest share of changed pixels that still passes, from 0 to 1.
+- `pixel_tolerance`: a pixel counts as changed when its largest channel difference, alpha included, is above this value, from 0 to 255.
+- Bad thresholds, a bad name, a missing half of the reference or an invalid sidecar raise an error before anything is captured or written.
+- Writes `<Project>/Saved/UEAgentQA/visual/<run_id>/` with fixed file names: `verdict.json`, the capture `capture.png` with its sidecar `capture.json` when there is an image, the difference image `diff.png` for `pass` and `fail` (changed pixels in red over a dim grey copy of the capture), and the evidence `manifest.json`. The reference name appears only inside the files (`name` in `verdict.json`, `command.arguments.name` in the manifest), so any valid reference name is safe.
+
+### Reading the verdict
+
+The result starts with `summary`, one line that begins with the verdict, such as `pass: 12 of 921600 pixels changed`. `verdict` is one of:
+
+- `pass`: the changed-pixel ratio is at most `max_changed_ratio`.
+- `fail`: the ratio is above it. `metrics` holds `changed_pixels`, `total_pixels`, `changed_ratio`, `mean_abs_error` (the mean absolute difference of the red, green and blue channels, from 0 to 255) and `max_channel_delta`; the difference image shows where.
+- `incomparable`: the images could not be compared fairly, so there is no `metrics` and no difference image. `reason` says why, and the first that applies wins:
+  - `capture_failed`: the engine returned no usable image (or the capture tool failed).
+  - `map_mismatch`: the open level is not the one the reference was saved in.
+  - `fov_mismatch`: the field of view is missing or differs from the reference by more than 0.001 degrees.
+  - `size_mismatch`: the capture and the reference have different sizes.
+
+An `incomparable` verdict is never a pass: fix the cause and compare again. `threshold` echoes the limits used, and `files` lists what the run wrote.
+
 ## Roadmap
 
 - **v0.1:** the three toolsets above, a demonstration project, CI, and contributor guide.

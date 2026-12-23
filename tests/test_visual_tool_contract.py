@@ -5,8 +5,9 @@ Fixed contract of `ue_agent_qa/toolsets/visual.py` (the engine runs the behaviou
   - class `VisualRegressionTools(unreal.ToolsetDefinition)` under `@unreal.uclass()`, with exactly two
     `@toolset_registry.tool_call` static methods: `save_baseline(name: str, overwrite: bool = False) -> str`
     and `compare_to_baseline(name: str, max_changed_ratio: float = 0.001, pixel_tolerance: int = 8) -> str`,
-    thin shells over `save_baseline_at` and `compare_at` (injectable directories, `compare_at` also a
-    `capture` function) and one helper `capture_in_game_view(payload, call=call_native)`.
+    thin shells over `save_baseline_at` and `compare_at` (both take keyword-only `baselines_dir`,
+    `visual_dir` and `capture`, all `None` by default) and one helper
+    `capture_in_game_view(payload, call=call_native)`.
   - first docstring line ends with `[access: WRITE]` or `[access: READ]`, equal to `TOOL_ACCESS`; both
     docstrings declare the game mode used during capture; the WRITE one names the files it writes.
   - the game mode is read before it is set and restored in a `finally`; the camera is never moved.
@@ -98,7 +99,7 @@ class ToolsetShapeTest(Case):
     def test_module_functions_expose_the_injection_points(self):
         save, compare, helper = (self.function(n) for n in ("save_baseline_at", "compare_at", "capture_in_game_view"))
         for func, args, defaults, keyword_only in [
-                (save, ["name", "overwrite"], ["False"], ["baselines_dir"]),
+                (save, ["name", "overwrite"], ["False"], ["baselines_dir", "visual_dir", "capture"]),
                 (compare, ["name", "max_changed_ratio", "pixel_tolerance"], ["0.001", "8"],
                  ["baselines_dir", "visual_dir", "capture"])]:
             with self.subTest(function=func.name):
