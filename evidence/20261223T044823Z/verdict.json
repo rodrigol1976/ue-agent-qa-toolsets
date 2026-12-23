@@ -1,0 +1,19 @@
+{
+  "summary": "pass: 0 of 2207457 pixels changed",
+  "schema": "ue-agent-qa.visual-verdict",
+  "schema_version": 1,
+  "name": "demo_front",
+  "verdict": "pass",
+  "reason": "",
+  "metrics": {
+    "changed_pixels": 0,
+    "total_pixels": 2207457,
+    "changed_ratio": 0.0,
+    "mean_abs_error": 0.1145935496516278,
+    "max_channel_delta": 2
+  },
+  "threshold": {
+    "max_changed_ratio": 0.0010000000474974513,
+    "pixel_tolerance": 8
+  }
+}

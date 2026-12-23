@@ -1,0 +1,49 @@
+{
+  "camera": "viewport",
+  "captured_at": "2026-12-23T04:55:26Z",
+  "git_commit": null,
+  "image": "UEAgentQA/visual/20261223T045526Z/capture.png",
+  "label": "demo_front",
+  "location": [
+    0.0,
+    -1000.0,
+    350.0
+  ],
+  "map": "QADemo",
+  "provenance": [
+    {
+      "camera_fov": 90,
+      "native": "EditorToolset.EditorAppToolset.CaptureViewport",
+      "native_transform": {
+        "location": {
+          "x": 0,
+          "y": -1000,
+          "z": 350
+        },
+        "rotation": {
+          "pitch": -19.999999999999996,
+          "roll": -1.6923377980788397e-15,
+          "yaw": 89.99999999999999
+        },
+        "scale": {
+          "x": 1,
+          "y": 1,
+          "z": 1
+        }
+      },
+      "tool": "ue_agent_qa",
+      "version": "0.1.0.dev0"
+    }
+  ],
+  "quality": {},
+  "resolution": [
+    2331,
+    947
+  ],
+  "rotation": [
+    -19.999999999999996,
+    89.99999999999999,
+    -1.6923377980788397e-15
+  ],
+  "version": 1
+}
