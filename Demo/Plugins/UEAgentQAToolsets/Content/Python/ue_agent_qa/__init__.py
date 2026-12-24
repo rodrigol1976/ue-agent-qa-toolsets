@@ -4,4 +4,4 @@ The package root only carries the version and never imports ``unreal``, so the
 pure core (``ue_agent_qa.core``) imports outside the editor.
 """
 
-__version__ = "0.1.0.dev0"
+__version__ = "0.1.0"
