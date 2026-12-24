@@ -71,6 +71,8 @@ class TemplateSectionsTests(Table):
             ("only blanks", (make_body({"Evidence": " \n\t\n"}),), ("missing", 1)),
             ("a section left out", (make_body({"AI disclosure": None}),), ("missing", 1)),
             ("a comment that is never closed counts as text", (make_body({"Tests": "<!-- never closed"}),), ("ok", 0)),
+            ("a heading inside a comment is not a section", (make_body(
+                {"Tests": None, "Risks and limits": "<!--\n## Tests\nran it\n-->\ntext"}),), ("missing", 1)),
             ("two sections left out", (make_body({"Tests": None, "Evidence": None}),), ("missing", 2)),
             ("a title with an extra space", (make_body().replace("## Tests", "##  Tests"),), ("missing", 1)),
             ("an empty body", ("",), ("missing", 6)),
@@ -91,6 +93,7 @@ class LinkedIssueTests(Table):
                  ("a number outside the section", (elsewhere("See #12"), True), ("missing", 1)),
                  ("a number inside a comment does not count", (linked("<!-- #12 -->"), True), ("missing", 1)),
                  ("a closing word inside a comment does not count", (elsewhere("<!-- Closes #5 -->"), True), ("missing", 1)),
+                 ("a comment that spans a heading hides the number", (linked("<!-- #12\n## Evidence\n-->"), True), ("missing", 1)),
                  ("a number after a closed comment counts", (linked("<!-- c --> #12"), True), ("ok", 0)),
                  ("a comment that is never closed counts as text", (linked("<!-- #12"), True), ("ok", 0)),
                  ("a closing word glued to the hash", (elsewhere("Closes#5"), True), ("missing", 1)),

@@ -28,7 +28,7 @@ jobs:
       - name: Compile the editor layer without importing unreal
         run: python -m compileall -q Demo/Plugins/UEAgentQAToolsets/Content/Python
 
-  pre-validacao:
+  prevalidation:
     needs: tests-without-editor
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04

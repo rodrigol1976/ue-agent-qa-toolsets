@@ -110,14 +110,14 @@ class WorkflowFilesTest(unittest.TestCase):
 
 def block_under(lines, header):
     """Return the lines indented deeper than `header` (found by exact match),
-    up to the first line at its depth or less. Blank lines are left out;
-    empty when the header is absent.
+    up to the first line at its depth or less. Blank and comment-only lines
+    are left out; empty when the header is absent.
     """
     if header not in lines:
         return []
     depth, found = len(header) - len(header.lstrip()), []
     for line in lines[lines.index(header) + 1:]:
-        if not line.strip():
+        if not line.strip() or line.lstrip().startswith("#"):
             continue
         if len(line) - len(line.lstrip()) <= depth:
             break
@@ -128,6 +128,12 @@ def block_under(lines, header):
 def job_block(text, name):
     """Return the lines under the job `name`; its keys sit at 4 spaces."""
     return block_under(text.splitlines(), f"  {name}:")
+
+
+class BlockUnderTest(unittest.TestCase):
+    def test_a_comment_line_inside_a_job_does_not_end_its_block(self):
+        lines = ["  job:", "    a: 1", "# at column 0", "  # at column 2", "    b: 2", "  next:"]
+        self.assertEqual(block_under(lines, "  job:"), ["    a: 1", "    b: 2"])
 
 
 def job_steps(job):
@@ -179,8 +185,8 @@ UPLOAD = [
 class PrevalidationJobTest(unittest.TestCase):
     def setUp(self):
         self.text = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
-        self.job = job_block(self.text, "pre-validacao")
-        self.assertTrue(self.job, "ci.yml has no job named pre-validacao")
+        self.job = job_block(self.text, "prevalidation")
+        self.assertTrue(self.job, "ci.yml has no job named prevalidation")
         self.steps = job_steps(self.job)
 
     def test_the_prevalidation_job_runs_after_the_tests_only_on_pull_requests(
@@ -225,6 +231,7 @@ class PrevalidationJobTest(unittest.TestCase):
         self.assertEqual(runs[0][:2], VALIDATOR[:2])
         self.assertEqual(sorted(runs[0][2:]), sorted(VALIDATOR[2:]))
         self.assertEqual(self.steps[1], SETUP_PYTHON)
+        self.assertEqual(len(self.steps), 4)  # no extra step, such as one that installs packages, fits between them
         self.assertIsNone(re.search(r"\bpip\b", "\n".join(self.job)))
 
     def test_the_result_is_uploaded_only_when_the_validator_succeeds(self):
