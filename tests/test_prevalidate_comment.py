@@ -7,9 +7,12 @@ import importlib
 import json
 import os
 import pathlib
+import shutil
 import socketserver
+import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from urllib.parse import parse_qs, urlsplit
@@ -92,9 +95,12 @@ class ClientTests(unittest.TestCase):
 
     def test_every_other_outcome_is_an_error_that_leaks_neither_the_token_nor_the_body(self):
         mod, big = comment(), comment().MAX_RESPONSE + 1
-        cases = [("a length above the body", raw("200 OK", b'{"a"', "Content-Length: 99"), ""),
+        cases = [("a length above the body", raw("200 OK", b'{"a": 1}', "Content-Length: 99"), ""),
+                 ("a length that is not a number", raw("200 OK", b"null", "Content-Length: abc"), ""),
+                 ("a length with a sign", raw("200 OK", b"null", "Content-Length: +4"), ""),
+                 ("a length given twice", raw("200 OK", b"null", "Content-Length: 4", "Content-Length: 4"), ""),
                  ("chunks cut short", raw("200 OK", b'8\r\n{"a"', "Transfer-Encoding: chunked"), ""),
-                 ("a body above the ceiling", raw("200 OK", b" " * big, f"Content-Length: {big}"), ""),
+                 ("a body above the ceiling", raw("200 OK", b"[" + b" " * (mod.MAX_RESPONSE - 1) + b"]", f"Content-Length: {big}"), ""),
                  ("a 404 with a body", raw("404 Not Found", SENTINEL.encode(), f"Content-Length: {len(SENTINEL)}"), "GET /pulls: HTTP 404"),
                  ("a redirect", empty("302 Found", "Location: http://127.0.0.1:1/x"), "HTTP 302"),
                  ("a server that never answers", None, "")]
@@ -138,9 +144,18 @@ class ClientTests(unittest.TestCase):
 
     def test_more_than_ten_pages_of_open_pull_requests_is_an_error(self):
         api, server = self.serve(*[ok([pull(1)] * 100)] * 10)
-        with self.assertRaises(comment().ApiError):
+        with self.assertRaises(comment().ApiError) as caught:
             comment().open_pulls(api)
+        self.assertEqual(str(caught.exception), "GET /pulls?state=open: 1000 or more open pulls")
         self.assertEqual(len(server.seen), 10)
+
+
+class ConnectionTests(unittest.TestCase):
+    def test_the_production_connection_checks_the_certificate_and_gives_up_after_ten_seconds(self):
+        mod = comment()
+        conn = mod.connect_github()  # built and not connected: nothing here touches the network
+        self.assertEqual((conn.host, conn.port, conn.timeout, mod.TIMEOUT, conn.sock), ("api.github.com", 443, 10, 10, None))
+        self.assertEqual((conn._context.verify_mode, conn._context.check_hostname), (ssl.CERT_REQUIRED, True))
 
 
 class InputsTests(unittest.TestCase):
@@ -149,6 +164,9 @@ class InputsTests(unittest.TestCase):
            ("an upper case head", {"HEAD_SHA": "C" * 40}), ("a short head", {"HEAD_SHA": "c" * 39}),
            ("a workflow file that is not ci.yml", {"RUN_PATH": ".github/workflows/other.yml"}), ("no workflow path", {"RUN_PATH": None}),
            ("no runner temp", {"RUNNER_TEMP": None}), ("the runner temp itself", {"ARTIFACT_DIR": RUNNER}),
+           ("a relative runner temp", {"RUNNER_TEMP": "runner", "ARTIFACT_DIR": "runner/prevalidation"}),
+           ("a repository owned by a dot", {"GITHUB_REPOSITORY": "./x"}), ("a repository named two dots", {"GITHUB_REPOSITORY": "x/.."}),
+           ("a head repository owned by two dots", {"HEAD_REPOSITORY": "../x"}), ("a head repository named a dot", {"HEAD_REPOSITORY": "x/."}),
            ("the parent of the runner temp", {"ARTIFACT_DIR": RUNNER + "/.."}), ("a grandchild", {"ARTIFACT_DIR": RUNNER + "/a/b"}),
            ("a sibling with the same prefix", {"ARTIFACT_DIR": RUNNER + "x/prevalidation"}),
            ("the workspace", {"ARTIFACT_DIR": "/work/repo/prevalidation"}), ("no owner", {"GITHUB_REPOSITORY": "repo"}),
@@ -164,6 +182,7 @@ class InputsTests(unittest.TestCase):
         self.assertEqual(mod.read_inputs(self.env())["CONCLUSION"], "success")
         self.assertEqual(mod.read_inputs(self.env(CONCLUSION="weird"))["CONCLUSION"], "unknown")
         mod.read_inputs(self.env(RUN_ID="9" * 20, HEAD_BRANCH="b" * 255))  # the longest values still pass
+        mod.read_inputs(self.env(GITHUB_REPOSITORY="x/...", HEAD_REPOSITORY="x/.github"))  # a name that only starts with dots passes
 
     def test_each_invalid_input_raises_the_same_fixed_message(self):
         mod = comment()
@@ -181,6 +200,18 @@ class InputsTests(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout, done.stderr), (2, "", "prevalidate_comment: invalid input\n"))
 
 
+class ImportPathTests(unittest.TestCase):
+    def test_the_tools_folder_wins_the_import_of_prevalidate(self):
+        rival = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, rival, True)
+        (rival / "prevalidate.py").write_text("")  # a module of the same name, with none of the names the tool reads
+        code = (f"import runpy, sys\nsys.path.append({str(rival)!r})\ntry:\n    runpy.run_path({str(ROOT / 'tools/prevalidate_comment.py')!r})\n"
+                "except AttributeError:\n    pass\nprint(sys.modules['prevalidate'].__file__)")
+        env = {key: value for key, value in os.environ.items() if not key.startswith("PYTHON")}
+        done = subprocess.run([sys.executable, "-I", "-B", "-c", code], cwd=ROOT, env=env, text=True, capture_output=True, timeout=120)
+        self.assertEqual((done.returncode, done.stderr, done.stdout.strip()), (0, "", str(ROOT / "tools/prevalidate.py")))
+
+
 def pull(number, sha=SHA, repo="someone/fork", ref="feature/x"):
     return {"number": number, "head": {"sha": sha, "ref": ref, "repo": {"full_name": repo} if repo else None}}
 
@@ -190,6 +221,18 @@ class PullsAndListTests(unittest.TestCase):
         pulls = [pull(1, sha="d" * 40), pull(2), pull(3, repo="other/fork"), pull(4, ref="other"), pull(5, repo=None), pull(6)]
         found = comment().matching_pulls(pulls, SHA, "someone/fork", "feature/x")
         self.assertEqual([p["number"] for p in found], [2, 6])  # a fork on the same commit, another branch or no fork stay out
+
+    def test_a_pull_of_another_shape_is_an_api_error(self):
+        head = pull(5)["head"]
+        bent = [("not a mapping", None), ("a null head", {**pull(5), "head": None}), ("a number that is text", {**pull(5), "number": "5"}),
+                ("a head without a sha", {**pull(5), "head": {key: head[key] for key in ("ref", "repo")}}),
+                ("a branch that is a number", pull(5, ref=7)), ("a repository that is text", {**pull(5), "head": {**head, "repo": "someone/fork"}}),
+                ("a repository without a name", {**pull(5), "head": {**head, "repo": {}}})]
+        for name, odd in bent:
+            with self.subTest(name):
+                with self.assertRaises(comment().ApiError) as caught:
+                    comment().matching_pulls([pull(1), odd], SHA, "someone/fork", "feature/x")
+                self.assertEqual(str(caught.exception), "GET /pulls?state=open: unexpected shape")
 
     def test_the_path_rule_of_the_validator_is_public(self):
         self.assertEqual([prevalidate.touches_validation(p) for p in ("tools/x.py", "docs/x.py")], [True, False])
@@ -202,3 +245,13 @@ class PullsAndListTests(unittest.TestCase):
         for name, files, complete, want in cases:
             with self.subTest(name):
                 self.assertIs(comment().touched(files, complete), want)
+
+    def test_a_file_entry_of_another_shape_is_an_api_error(self):
+        cases = [("not a mapping", [None], True), ("no filename", [{}], True), ("a filename that is a number", [{"filename": 3}], True),
+                 ("a previous filename that is null", [{"filename": "docs/x.py", "previous_filename": None}], True),
+                 ("a bad entry in an incomplete list", [None], False)]
+        for name, files, complete in cases:
+            with self.subTest(name):
+                with self.assertRaises(comment().ApiError) as caught:
+                    comment().touched(files, complete)
+                self.assertEqual(str(caught.exception), "pull files: unexpected shape")

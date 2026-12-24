@@ -22,7 +22,10 @@ All notable changes to this project are documented here. The format follows
 - CI job `prevalidation`: on a pull request, after the tests, it runs the prevalidator in isolated mode over a read-only checkout of the top commit and, when the prevalidator succeeds, uploads its result as the `prevalidation` artifact, kept for 7 days.
 - In the prevalidator, a git output above 4 MiB leaves its form check `unknown`, and an issue number or a closing word inside an HTML comment of the pull request body does not count for `linked_issue`. A section title inside an HTML comment does not count either, for `template_sections` or `linked_issue`.
 - Base of the prevalidation comment on the pull request, `tools/prevalidate_comment.py`, not wired yet: a GitHub API client that follows no redirect and refuses a broken or oversized reply, the checks of its inputs, which refuse a workflow other than `ci.yml` and an artifact folder outside the temporary folder of the runner, and a pull request lookup that leaves out a pull request from another repository or branch.
+- The comment tool reads the prevalidation artifact back: one regular `prevalidation.json` alone in its folder, at most 64 KiB, strict UTF-8 and the exact shape; anything else is refused with one `artifact: <reason>` line on stderr.
+- GitHub API connections check the certificate and give up after ten seconds; malformed pull and file entries are refused, as are a relative runner temp folder and `.` or `..` as a repository name part.
 
 ### Fixed
 
 - The determinism digest (`result_sha256`) now covers only the verdict, the reason and the pixel counts, so capture noise below `pixel_tolerance` no longer turns `equal` false between two runs of an unchanged scene.
+- An HTML comment in the pull request body no longer joins the text around it into a template title.

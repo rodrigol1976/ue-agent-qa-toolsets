@@ -62,6 +62,8 @@ class TemplateSectionsTests(Table):
         mod, risks = form(), "Risks and limits"
         padded = lambda n: make_body({risks: "x" * n})
         exact = LIMIT - len(padded(1)) + 1
+        t = TITLES[0]
+        retitle = lambda line: make_body().replace("## " + t, line, 1)  # only the title line of the first section changes
         self.run_table(mod.template_sections, [
             ("all six with text", (make_body(),), ("ok", 0)),
             ("crlf line ends", (make_body(eol="\r\n"),), ("ok", 0)),
@@ -75,6 +77,10 @@ class TemplateSectionsTests(Table):
                 {"Tests": None, "Risks and limits": "<!--\n## Tests\nran it\n-->\ntext"}),), ("missing", 1)),
             ("two sections left out", (make_body({"Tests": None, "Evidence": None}),), ("missing", 2)),
             ("a title with an extra space", (make_body().replace("## Tests", "##  Tests"),), ("missing", 1)),
+            ("a comment before the title", (retitle("<!-- -->## " + t),), ("missing", 1)),
+            ("a comment inside the title", (retitle("## " + t[:2] + "<!-- -->" + t[2:]),), ("missing", 1)),
+            ("a comment between the hashes", (retitle("#<!-- --># " + t),), ("missing", 1)),
+            ("a comment after the title", (retitle("## " + t + "<!-- note -->"),), ("ok", 0)),
             ("an empty body", ("",), ("missing", 6)),
             ("exactly 64 KiB", (padded(exact),), ("ok", 0)),
             ("one byte above 64 KiB", (padded(exact + 1),), ("unknown", 1))])
