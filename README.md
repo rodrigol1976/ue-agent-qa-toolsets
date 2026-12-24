@@ -23,7 +23,7 @@ These toolsets close that gap. Every tool returns evidence a reviewer, human or 
 1. **Visual regression from named cameras** (`VisualRegressionTools`). Capture from a saved, named camera position, compare against a stored reference, and return a verdict against a configurable threshold, with the diff image as proof.
 2. **Foundation.** A content-only plugin, with Python and no C++ module, around a pure core that never imports the editor.
 3. **Public CI without the editor.** The tests of the pure core run on every push to `main` and on every pull request.
-4. **Automatic pull request pre-validation.** Every pull request gets a check of its form and its evidence at the three levels described in [CONTRIBUTING.md](CONTRIBUTING.md). After the `ci` workflow, a bot keeps one comment on the pull request with the status of each of the 17 checks, or says that the pre-validation did not run or that its result could not be read; the label `prevalidation-not-ok` marks every pull request that is not fully `ok` and every one that changes the files the pre-validation relies on.
+4. **Automatic pull request pre-validation.** Every pull request gets a check of its form and its evidence at the three levels described in [CONTRIBUTING.md](CONTRIBUTING.md). After the `ci` workflow, a bot keeps one comment on the pull request with the status of each of the 17 checks, or says that the pre-validation did not run or that its result could not be read. A run that gets to the step that writes to the pull request puts the label `prevalidation-not-ok` on it before the comment when the result is not fully `ok` or the pull request changes the files the pre-validation relies on, and takes it off after the comment otherwise; a run that stops earlier leaves the label as the previous run left it.
 
 ## v0.2 scope
 
@@ -115,6 +115,13 @@ To check determinism, run `compare_to_baseline` twice on a scene that matches th
 - Editing the pull request description does not run the pre-validation again; it runs on every push to the pull request.
 - A pull request description larger than about 128 KiB exceeds the runner's limit for an environment variable, and the validator step fails.
 - The capture uses the game view of the active viewport, so with more than one viewport open, only the active one is captured.
+- The files of a pull request are read after the pull request is found by its commit; if a push arrives between the two reads, the label decision and the note about the files the pre-validation relies on use the newer files with the result of the earlier commit, and the run of the next push decides again.
+
+## Pull requests from forks
+
+With the repository setting that requires approval for first-time contributors, GitHub runs the workflows of a pull request from a first-time contributor's fork only after a maintainer approves the run. Until then `ci` does not run, so there is no pre-validation, and the bot leaves no comment or one that says the pre-validation did not run; neither means that the pull request passed.
+
+After the approval, the checks, the comment and the label work as described above. If the fork is deleted before the comment job that follows `ci` runs, the pull request gets no comment.
 
 ## Development
 

@@ -30,3 +30,8 @@ All notable changes to this project are documented here. The format follows
 
 - The determinism digest (`result_sha256`) now covers only the verdict, the reason and the pixel counts, so capture noise below `pixel_tolerance` no longer turns `equal` false between two runs of an unchanged scene.
 - An HTML comment in the pull request body no longer joins the text around it into a template title.
+
+### Known issues
+
+- The files of a pull request are read after the pull request is found by its commit, so a push between the two reads makes the label decision and the note about the files the pre-validation relies on use the newer files with the result of the earlier commit; the next push decides again. The fix is planned for 0.2.0.
+- When the artifact is opened and reading the metadata of the opened file fails, the descriptor stays open for the rest of the run, which still writes the comment that the result could not be read and exits with an error. The fix is planned for 0.2.0.
