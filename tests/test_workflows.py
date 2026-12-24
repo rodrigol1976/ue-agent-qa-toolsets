@@ -180,6 +180,45 @@ UPLOAD = [
     "          retention-days: 7",
     "          overwrite: true",
 ]
+DOWNLOAD = ["      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2",
+            "        continue-on-error: true", "        with:", "          name: prevalidation",
+            "          run-id: ${{ github.event.workflow_run.id }}", "          github-token: ${{ github.token }}",
+            "          path: ${{ runner.temp }}/prevalidation"]
+COMMENT_RUN = ["      - run: python -I -B --check-hash-based-pycs always tools/prevalidate_comment.py", "        env:",
+               "          GITHUB_TOKEN: ${{ github.token }}", "          RUN_ID: ${{ github.event.workflow_run.id }}",
+               "          RUN_PATH: ${{ github.event.workflow_run.path }}",
+               "          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}",
+               "          HEAD_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}",
+               "          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}",
+               "          CONCLUSION: ${{ github.event.workflow_run.conclusion }}",
+               "          ARTIFACT_DIR: ${{ runner.temp }}/prevalidation"]
+
+
+class CommentWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue((path := WORKFLOWS / "pr-comentario.yml").is_file(), "pr-comentario.yml does not exist")
+        self.text = path.read_text(encoding="utf-8")
+        self.job = job_block(self.text, "comment")
+
+    def test_it_runs_only_after_ci_and_drops_the_default_permissions(self):  # T13
+        lines = self.text.splitlines()
+        self.assertEqual(block_under(lines, "on:"),
+                         ["  workflow_run:", "    workflows: [ci]", "    types: [completed]"])
+        self.assertIn("permissions: {}", lines)
+
+    def test_the_job_reads_and_writes_only_what_it_needs(self):  # T14
+        for line in ("    if: ${{ github.event.workflow_run.event == 'pull_request' }}", "    runs-on: ubuntu-24.04",
+                     "    timeout-minutes: 10"):
+            with self.subTest(line):
+                self.assertIn(line, self.job)
+        self.assertEqual(block_under(self.job, "    permissions:"),
+                         ["      contents: read", "      actions: read", "      pull-requests: write"])
+
+    def test_the_steps_check_out_the_default_branch_and_fill_an_empty_folder(self):  # T15
+        *first, last = job_steps(self.job)
+        checkout = [CHECKOUT[0], "        with:", "          persist-credentials: false"]
+        self.assertEqual(first, [checkout, SETUP_PYTHON, ['      - run: mkdir "$RUNNER_TEMP/prevalidation"'], DOWNLOAD])
+        self.assertEqual((last[:2], sorted(last[2:])), (COMMENT_RUN[:2], sorted(COMMENT_RUN[2:])))
 
 
 class PrevalidationJobTest(unittest.TestCase):
