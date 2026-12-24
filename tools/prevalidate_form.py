@@ -46,7 +46,8 @@ def git_text(rc, out):
 
 def template_sections(body):
     """Each template title must be a line of its own, "## <title>", with text under it besides comments and blanks.
-    As GitHub renders it, comments go out before the body is cut into sections: a title inside one does not count."""
+    Comments go out first, each one leaving a line break: text on either side never joins into a title, and a title
+    inside one does not count."""
     if _above_ceiling(body):
         return "unknown", 1
     sections = _sections(_uncomment(body))
@@ -169,14 +170,15 @@ def _sections(body):
 
 
 def _uncomment(text):
-    """`text` without its <!-- --> comments; an opening with no closing after it counts as text up to the end."""
+    """`text` with each <!-- --> comment turned into a line break and a space, so the text around it never joins into a
+    title; an opening with no closing after it counts as text up to the end."""
     kept, pos = [], 0
     while True:
         start = text.find("<!--", pos)
         end = text.find("-->", start + 4) if start >= 0 else -1
         if end < 0:
             return "".join(kept) + text[pos:]
-        kept.append(text[pos:start])
+        kept.append(text[pos:start] + "\n ")
         pos = end + 3
 
 

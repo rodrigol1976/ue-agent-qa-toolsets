@@ -7,22 +7,30 @@ import http.client
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
 _HERE = str(Path(__file__).resolve().parent)  # python -I leaves the folder of the script out of sys.path
-if _HERE not in sys.path:
-    sys.path.append(_HERE)
+if sys.path[:1] != [_HERE]:
+    sys.path.insert(0, _HERE)
 
 import prevalidate  # noqa: E402  the path rule of the validator
 
 MAX_RESPONSE = 16 * 1024 * 1024  # bytes of one reply body
+MAX_JSON = 64 * 1024  # the prevalidation.json
+ARTIFACT = "prevalidation.json"
+STATUSES = ("ok", "suspect", "unknown", "missing", "mismatch")
+_TOP = {"schema", "schema_version", "pr_number", "head_sha", "behaviour_change", "touches_validation", "checks"}
+_ITEM = {"id", "level", "status", "count"}
+TIMEOUT = 10  # seconds of one API connection
 PER_PAGE = 100
 LABEL = "prevalidation-not-ok"
 CI_WORKFLOW = ".github/workflows/ci.yml"
 CONCLUSIONS = ("success", "failure", "cancelled", "skipped", "timed_out", "action_required", "neutral", "stale",
                "startup_failure")
-_REPO = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+_PART = r"(?!\.{1,2}(?:/|\Z))[A-Za-z0-9_.-]+"
+_REPO = _PART + "/" + _PART
 _INPUTS = {"GITHUB_TOKEN": r"\S+", "RUN_ID": r"[0-9]{1,20}", "HEAD_SHA": r"[0-9a-f]{40}",
            "RUN_PATH": re.escape(CI_WORKFLOW), "RUNNER_TEMP": r".+", "ARTIFACT_DIR": r".+", "GITHUB_REPOSITORY": _REPO,
            "HEAD_REPOSITORY": _REPO, "HEAD_BRANCH": r"[^\x00-\x1f\x7f]{1,255}"}
@@ -89,6 +97,11 @@ class Api:
                 raise
 
 
+def connect_github():
+    """The connection the comment job talks through: certificate and host checked, no proxy, TIMEOUT seconds."""
+    return http.client.HTTPSConnection("api.github.com", timeout=TIMEOUT)
+
+
 def _read(reply):
     """The body, read in blocks up to MAX_RESPONSE bytes; a size other than its Content-Length is an error."""
     blocks, size, length = [], 0, reply.getheader("Content-Length")
@@ -103,10 +116,11 @@ def _read(reply):
 
 
 def open_pulls(api):
-    """The open pull requests of the repository; ten full pages is an error, never a partial list."""
+    """The open pull requests of the repository, never a partial list.
+    At 1000 open pull requests or more the list is refused: the cap is 10 pages of 100."""
     pulls, complete = api.pages("/pulls?state=open", 10)
     if not complete:
-        raise ApiError("GET /pulls?state=open: more than 10 pages")
+        raise ApiError("GET /pulls?state=open: 1000 or more open pulls")
     return pulls
 
 
@@ -116,6 +130,7 @@ def read_inputs(env):
     inputs = {key: env.get(key, "") for key in _INPUTS}
     folder = inputs["ARTIFACT_DIR"]
     if (not all(re.fullmatch(pattern, inputs[key]) for key, pattern in _INPUTS.items())
+            or not os.path.isabs(inputs["RUNNER_TEMP"])
             or os.path.dirname(folder) != inputs["RUNNER_TEMP"] or os.path.basename(folder) in ("", ".", "..")):
         raise InputError("invalid input")
     inputs["CONCLUSION"] = env.get("CONCLUSION") if env.get("CONCLUSION") in CONCLUSIONS else "unknown"
@@ -123,15 +138,101 @@ def read_inputs(env):
 
 
 def matching_pulls(pulls, head_sha, head_repository, head_branch):
-    """The open pull requests whose head is this commit on this repository and branch; a deleted fork never matches."""
+    """The open pull requests whose head is this commit on this repository and branch; a deleted fork never matches.
+    A pull of any other shape than number, head.sha, head.ref and head.repo (null or with a full_name) is an
+    ApiError."""
+    if not all(_is_pull(pull) for pull in pulls):
+        raise ApiError("GET /pulls?state=open: unexpected shape")
     return [pull for pull in pulls if pull["head"]["sha"] == head_sha and pull["head"]["ref"] == head_branch
             and (pull["head"]["repo"] or {}).get("full_name") == head_repository]
 
 
+def _is_pull(pull):
+    """Whether `pull` has an int number and a head with a text sha and ref and a repo null or with a text full_name."""
+    if type(pull) is not dict or type(pull.get("number")) is not int or type(pull.get("head")) is not dict:
+        return False
+    head = pull["head"]
+    repo = head.get("repo", ())
+    return (type(head.get("sha")) is str and type(head.get("ref")) is str
+            and (repo is None or type(repo) is dict and type(repo.get("full_name")) is str))
+
+
 def touched(files, complete):
-    """Whether a file, by its new or its old path, is one the validator trusts; an incomplete list always counts."""
+    """Whether a file, by its new or its old path, is one the validator trusts; an incomplete list always counts.
+    An entry without a text filename, or with a previous_filename that is not text, is an ApiError, even in an
+    incomplete list."""
+    if not all(type(item) is dict and type(item.get("filename")) is str
+               and type(item.get("previous_filename", "")) is str for item in files):
+        raise ApiError("pull files: unexpected shape")
     return not complete or any(prevalidate.touches_validation(item[key]) for item in files
                                for key in ("filename", "previous_filename") if key in item)
+
+
+class _Refused(Exception):
+    """A departure of the artifact from its shape, named by its code."""
+
+
+def read_artifact(folder, pr_number, head_sha):
+    """The 17 checks of the prevalidation.json alone in `folder`, as (id, status, count) in the order of
+    prevalidate.IDS. Anything else gives None after one line on stderr, "artifact: <reason>"; nothing read from the
+    file is echoed."""
+    try:
+        checks = _artifact_checks(folder, pr_number, head_sha)
+    except _Refused as err:
+        print(f"artifact: {err}", file=sys.stderr)
+        return None
+    return [(c["id"], c["status"], c["count"]) for c in checks]
+
+
+def _artifact_checks(folder, pr_number, head_sha):
+    """The checks of the artifact, with links never followed; _Refused with the code of the first departure."""
+    try:
+        if not stat.S_ISDIR(os.lstat(folder).st_mode):
+            raise _Refused("folder")
+        entries = os.listdir(folder)
+    except OSError:
+        raise _Refused("folder") from None
+    if entries != [ARTIFACT]:
+        raise _Refused("entries")
+    path = os.path.join(folder, ARTIFACT)
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            raise _Refused("file")
+        with open(path, "rb") as handle:
+            data = handle.read(MAX_JSON + 1)
+    except OSError:
+        raise _Refused("file") from None
+    if len(data) > MAX_JSON:
+        raise _Refused("size")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise _Refused("encoding") from None
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        raise _Refused("json") from None
+    if type(doc) is not dict or set(doc) != _TOP:
+        raise _Refused("keys")
+    for key, kind, want in (("schema", str, prevalidate.SCHEMA), ("schema_version", int, prevalidate.SCHEMA_VERSION),
+                            ("pr_number", int, pr_number), ("head_sha", str, head_sha)):
+        if type(doc[key]) is not kind or doc[key] != want:
+            raise _Refused(key)
+    if type(doc["behaviour_change"]) is not bool or type(doc["touches_validation"]) is not bool:
+        raise _Refused("flags")
+    checks = doc["checks"]
+    if type(checks) is not list or len(checks) != len(prevalidate.IDS):
+        raise _Refused("checks")
+    for n, item in enumerate(checks):
+        if type(item) is not dict or set(item) != _ITEM or item["id"] != prevalidate.IDS[n]:
+            raise _Refused("checks")
+        if type(item["level"]) is not int or item["level"] != (1 if n < 8 else 2 if n < 15 else 3):
+            raise _Refused("level")
+        if item["status"] not in STATUSES:
+            raise _Refused("status")
+        if type(item["count"]) is not int or not 0 <= item["count"] <= 10 ** 9:
+            raise _Refused("count")
+    return checks
 
 
 def main():
