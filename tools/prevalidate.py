@@ -343,14 +343,14 @@ def _git_at(root):
 
 
 def _form_outputs(git, base, head):
-    """{key: text} of the five git calls of the form checks, None for a call that failed; the argument lists are
-    copied with the range in place of "{range}", never changed in place."""
+    """{key: text} of the five git calls of the form checks, None for a call that failed or printed too much
+    (form.git_text); the argument lists are copied with the range in place of "{range}", never changed in place."""
     form, found = prevalidate_form, {}
     for key, argv, dots in (("numstat", form.NUMSTAT_ARGV, "..."), ("diff_python", form.DIFF_PYTHON_ARGV, "..."),
                             ("diff_tests", form.DIFF_TESTS_ARGV, "..."), ("diff_visual", form.DIFF_VISUAL_ARGV, "..."),
                             ("log", form.LOG_ARGV, "..")):
         rc, out = git([base + dots + head if arg == "{range}" else arg for arg in argv])
-        found[key] = out.decode("utf-8", "surrogateescape") if rc == 0 else None
+        found[key] = form.git_text(rc, out)
     return found
 
 

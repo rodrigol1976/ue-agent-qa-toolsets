@@ -1,9 +1,9 @@
 """Form checks of a pull request: the first eight checks of the prevalidator, judged from text.
 
-Each check takes the pull request body, the CI result or the text a git call printed (None when the call failed) and
-returns (status, count). Nothing here runs git, reads a file or looks at the environment, so every rule can be tested
-without a repository. The argument lists of the git calls are data: the caller puts the commit range in "{range}",
-BASE...HEAD in the numstat and the three diffs and BASE..HEAD in the log.
+Each check takes the pull request body, the CI result or the text a git call printed (None when the call failed or
+printed more than MAX_OUTPUT bytes) and returns (status, count). Nothing here runs git, reads a file or looks at the
+environment, so every rule can be tested without a repository. The argument lists of the git calls are data: the
+caller puts the commit range in "{range}", BASE...HEAD in the numstat and the three diffs and BASE..HEAD in the log.
 """
 import re
 
@@ -11,6 +11,7 @@ PY = "Demo/Plugins/UEAgentQAToolsets/Content/Python/"
 TITLES = ("What and why", "Linked issue", "Evidence", "Tests", "AI disclosure", "Risks and limits")
 MAX_BODY = 64 * 1024  # bytes of the pull request body
 MAX_LINES = 400  # added plus removed lines outside the excluded paths
+MAX_OUTPUT = 4 * 1024 * 1024  # bytes of one git output read for the form checks
 
 _PATCH = ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "{range}", "--"]
 NUMSTAT_ARGV = ["diff", "--numstat", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "{range}", "--", ".",
@@ -36,6 +37,13 @@ _VISUAL = re.compile(r"max_changed_ratio|pixel_tolerance", re.I)
 _RANK = ("ok", "suspect", "unknown", "missing", "mismatch")
 
 
+def git_text(rc, out):
+    """The git output as text, or None when git failed or wrote more than MAX_OUTPUT bytes."""
+    if rc != 0 or len(out) > MAX_OUTPUT:
+        return None
+    return out.decode("utf-8", "surrogateescape")
+
+
 def template_sections(body):
     """Each template title must be a line of its own, "## <title>", with text under it besides comments and blanks."""
     if _above_ceiling(body):
@@ -46,12 +54,13 @@ def template_sections(body):
 
 
 def linked_issue(body, behaviour_change):
-    """A behaviour change needs an issue number in the linked issue section, or a closing word and a number anywhere."""
+    """A behaviour change needs an issue number in the linked issue section, or a closing word and a number anywhere,
+    outside comments."""
     if not behaviour_change:
         return "ok", 0
     if _above_ceiling(body):
         return "unknown", 1
-    if _ISSUE.search(_sections(body).get("Linked issue", "")) or _CLOSING.search(body):
+    if _ISSUE.search(_uncomment(_sections(body).get("Linked issue", ""))) or _CLOSING.search(_uncomment(body)):
         return "ok", 0
     return "missing", 1
 
@@ -125,8 +134,9 @@ def form_checks(outputs, body, ci, behaviour_change, report=None):
     """The eight (status, count) pairs in check order; a check that raises is unknown, with count 0 for diff_size.
 
     `outputs` maps "numstat", "diff_python", "diff_tests", "diff_visual" and "log" to the text printed by the git call
-    of the matching list (NUMSTAT_ARGV for "numstat"), or to None when that call failed. `report(check, err)`, when
-    given, is told the id of a check that raised and the exception; without it nothing is printed."""
+    of the matching list (NUMSTAT_ARGV for "numstat"), or to None when that call failed or printed more than MAX_OUTPUT
+    bytes. `report(check, err)`, when given, is told the id of a check that raised and the exception; without it
+    nothing is printed."""
     calls = (lambda: template_sections(body), lambda: linked_issue(body, behaviour_change),
              lambda: signed_off(outputs["log"]), lambda: diff_size(outputs["numstat"]), lambda: ci_result(ci),
              lambda: skip_markers(outputs["diff_python"]), lambda: assert_balance(outputs["diff_tests"]),

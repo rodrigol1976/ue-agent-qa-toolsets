@@ -386,9 +386,7 @@ class EvidenceLevelTests(RepoCase):
             shutil.copytree(repo / "evidence" / PASS, outside / "run")
             (repo / "evidence" / NEW).symlink_to(outside / "run")
         repo, env = self.build(relink=relink)
-        with mock.patch.dict(os.environ, GIT_ENV):
-            found = {c["id"]: (c["status"], c["count"]) for c in prevalidate().run(repo, env)["checks"]}
-        self.assertEqual(found["manifest_valid"], ("mismatch", 1), "a symlink in place of a run folder is out of scope")
+        self.expect("a symlink in place of a run folder", repo, env, {"manifest_valid": ("mismatch", 1)} | AFTER_MANIFEST)
 
 
 class ManifestRuleTests(unittest.TestCase):
@@ -485,6 +483,12 @@ class FormLevelTests(RepoCase):
         git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]], cut=True)
         self.expect("shallow history", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, "commit_ancestry": ("unknown", 3)},
                     (True, False), git_stub)
+        self.assertEqual(git_stub.unexpected, [])
+
+    def test_a_git_output_above_the_ceiling_is_unknown(self):
+        git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]])
+        with mock.patch.dict(STUB, numstat="-\t-\tf.bin\0" * 450_000):  # 4,500,000 bytes, above 4 MiB
+            self.expect("numstat above the ceiling", ROOT, STUB_ENV, {"diff_size": ("unknown", 0)}, (True, False), git_stub)
         self.assertEqual(git_stub.unexpected, [])
 
     def test_a_body_above_64_kib_leaves_the_template_unknown(self):
@@ -632,6 +636,47 @@ class CommandLineTests(RepoCase):
         link.symlink_to(target)
         code, _, _ = self.main({"BASE_SHA": base, "HEAD_SHA": head, "PR_NUMBER": "7"}, argv=["--out", str(link)], repo=repo)
         self.assertEqual((code, target.read_bytes()), (2, b"KEEP\n"))
+
+    def test_a_shallow_clone_cannot_list_the_changed_files(self):
+        repo, (base, head) = self.tiny_repo()  # the base is a real commit that the clone does not have
+        folder = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        git(folder, "clone", "-q", "--depth", "1", repo.as_uri(), str(folder / "clone"))
+        code, out, err = self.main({"BASE_SHA": base, "HEAD_SHA": head, "PR_NUMBER": "7"}, repo=folder / "clone")
+        self.assertEqual((code, out.exists()), (2, False))
+        self.assertIn("git cannot list the changed files", err)
+
+    def isolated(self, script, repo, base, head):
+        """(finished child process, output path) of `script` run in isolated mode from `repo`, as the workflow runs it."""
+        out = pathlib.Path(tempfile.mkdtemp()) / "prevalidation.json"
+        self.addCleanup(shutil.rmtree, out.parent, True)
+        environ = {k: v for k, v in os.environ.items() if k not in INPUTS} | GIT_ENV | STUB_ENV | {"BASE_SHA": base, "HEAD_SHA": head}
+        argv = [sys.executable, "-I", "-B", "--check-hash-based-pycs", "always", str(script), "--out", str(out)]
+        return subprocess.run(argv, cwd=repo, env=environ, text=True, capture_output=True, timeout=120), out
+
+    def test_the_validator_runs_under_isolated_mode(self):
+        repo, (base, head) = self.tiny_repo()
+        done, out = self.isolated(ROOT / "tools/prevalidate.py", repo, base, head)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["checks"], expected({"diff_size": ("ok", 2)}))
+
+    def test_without_the_path_block_the_form_cannot_be_imported(self):
+        repo, (base, head) = self.tiny_repo()
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "tools").mkdir()
+        shutil.copy2(ROOT / "tools/prevalidate_form.py", tmp / "tools/prevalidate_form.py")
+        lines = (ROOT / "tools/prevalidate.py").read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = [line for line in lines if "_HERE" not in line]  # the lines that put the script folder on sys.path
+        self.assertEqual(len(lines) - len(kept), 3)
+        (tmp / "tools/prevalidate.py").write_text("".join(kept), encoding="utf-8")
+        package = tmp / PYP / "ue_agent_qa"
+        shutil.copytree(PY / "ue_agent_qa/core", package / "core", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copy2(PY / "ue_agent_qa/__init__.py", package / "__init__.py")
+        done, out = self.isolated(tmp / "tools/prevalidate.py", repo, base, head)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("prevalidate_form", done.stderr)
+        self.assertFalse(out.exists())
 
 
 class IsolationTests(unittest.TestCase):
