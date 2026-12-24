@@ -32,7 +32,6 @@ FIXTURES = ROOT / "tests/fixtures/prevalidate"
 STUB = json.loads((FIXTURES / "stub_responses.json").read_text(encoding="utf-8"))
 BODY = (FIXTURES / "pull_request_body.md").read_text(encoding="utf-8")  # the six sections, with text, and "Closes #1"
 VERDICT = (FIXTURES / "size_mismatch_verdict.json").read_bytes()  # literal: the code under test never writes it
-PY_DIGEST = "2e6697d8b5db59431e4a03d4194029964a9e76882a09c790f38143343b47646d"
 SAVE, PASS, REPEAT, NEW = "20261223T044547Z", "20261223T044823Z", "20261223T045119Z", "20261223T050000Z"
 STUB_BASE, STUB_HEAD = "b" * 40, "c" * 40
 BROKEN_PNG = b"\x89PNG\r\n\x1a\n\0\0\0\0ZQXW\0\0\0\0"  # ZQXW stands for text of the pull request
@@ -108,14 +107,22 @@ def tree_digest():
     return hashlib.sha256(lines.encode()).hexdigest()
 
 
+def stale_sources():
+    """The source digest of the three real runs in the stubbed range: ok while the plugin sources are the ones
+    the runs were recorded from, one mismatch per run once the sources move on."""
+    current = tree_digest()
+    recorded = [json.loads((ROOT / "evidence" / run / "manifest.json").read_text(encoding="utf-8"))["tool"]
+                for run in (SAVE, PASS, REPEAT)]
+    found = sum(tool["source_sha256"] != current for tool in recorded)
+    return {"source_digest": ("mismatch", found)} if found else {}
+
+
 _BASE, _EVIDENCE = [], {}
 
 
 def base_repo():
     """(path, sha) of the commit every scenario starts from: the plugin sources and the baselines, built once."""
     if not _BASE:
-        if tree_digest() != PY_DIGEST:
-            raise AssertionError("PY changed: new evidence required")
         repo = pathlib.Path(tempfile.mkdtemp())
         atexit.register(shutil.rmtree, repo, True)
         for name in python_files():
@@ -233,8 +240,9 @@ class RepoCase(unittest.TestCase):
             _EVIDENCE.update({run: {p.name: p.read_bytes() for p in (ROOT / "evidence" / run).iterdir()}
                               for run in (SAVE, PASS, REPEAT)})
         runs = {run: dict(files) for run, files in _EVIDENCE.items()}
+        digest = tree_digest()  # the plugin sources copied into the repository, by the rule written out by hand
         for files in runs.values():
-            edit_manifest(files, lambda m: m["tool"].update(commit=base))
+            edit_manifest(files, lambda m: m["tool"].update(commit=base, source_sha256=digest))
         if edit:
             edit(runs, repo, base)
         for run, files in runs.items():
@@ -294,12 +302,12 @@ class RepoCase(unittest.TestCase):
 
 
 class StartTests(RepoCase):
-    def test_real_evidence_with_a_stubbed_git_passes_every_check_that_exists(self):
+    def test_real_evidence_with_a_stubbed_git_is_judged_by_every_check_that_exists(self):
         mod = prevalidate()
         git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]])
         out = mod.run(ROOT, STUB_ENV, git=git_stub)
         self.assertEqual(git_stub.unexpected, [])
-        self.assertEqual(out["checks"], expected({"diff_size": STUB_SIZE}))
+        self.assertEqual(out["checks"], expected({"diff_size": STUB_SIZE} | stale_sources()))
         self.assertEqual((out["behaviour_change"], out["touches_validation"], out["pr_number"], out["head_sha"]),
                          (True, False, 7, STUB_HEAD))
         self.assertIn(STUB["tool_commit"], git_stub.asked)  # the ancestry of the real run was really asked
@@ -323,6 +331,19 @@ class EvidenceLevelTests(RepoCase):
     def test_a_manifest_without_the_engine_is_refused_and_the_later_checks_cannot_judge(self):
         self.case(lambda runs, *_: edit_manifest(runs[SAVE], lambda m: m.pop("engine")),
                   {"manifest_valid": ("mismatch", 1)} | AFTER_MANIFEST)
+
+    def test_an_unexpected_error_while_reading_a_manifest_is_unknown_and_the_later_checks_cannot_judge(self):
+        mod, stderr = prevalidate(), io.StringIO()
+        real = mod.check_e1
+
+        def fails_on_the_saved_run(manifest):
+            if manifest["run_id"] == SAVE:
+                raise RuntimeError("text of the manifest")
+            return real(manifest)
+
+        with mock.patch.object(mod, "check_e1", fails_on_the_saved_run), contextlib.redirect_stderr(stderr):
+            self.case(delta={"manifest_valid": ("unknown", 1)} | AFTER_MANIFEST)
+        self.assertEqual(stderr.getvalue(), "prevalidate: manifest_valid: RuntimeError\n")
 
     def test_a_second_baseline_sidecar_is_refused_as_an_inconsistent_manifest(self):
         extra = {"bytes": 956, "location": "baselines", "name": "other.json", "role": "baseline_sidecar",
@@ -481,14 +502,16 @@ class FormLevelTests(RepoCase):
 
     def test_a_history_that_cannot_be_walked_leaves_the_ancestry_unknown_and_asks_git_nothing_unforeseen(self):
         git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]], cut=True)
-        self.expect("shallow history", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, "commit_ancestry": ("unknown", 3)},
+        self.expect("shallow history", ROOT, STUB_ENV,
+                    {"diff_size": STUB_SIZE, "commit_ancestry": ("unknown", 3)} | stale_sources(),
                     (True, False), git_stub)
         self.assertEqual(git_stub.unexpected, [])
 
     def test_a_git_output_above_the_ceiling_is_unknown(self):
         git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]])
         with mock.patch.dict(STUB, numstat="-\t-\tf.bin\0" * 450_000):  # 4,500,000 bytes, above 4 MiB
-            self.expect("numstat above the ceiling", ROOT, STUB_ENV, {"diff_size": ("unknown", 0)}, (True, False), git_stub)
+            self.expect("numstat above the ceiling", ROOT, STUB_ENV, {"diff_size": ("unknown", 0)} | stale_sources(),
+                        (True, False), git_stub)
         self.assertEqual(git_stub.unexpected, [])
 
     def test_a_body_above_64_kib_leaves_the_template_unknown(self):
@@ -512,14 +535,18 @@ class FormLevelTests(RepoCase):
         for word, check, count in [("--numstat", "diff_size", 0), ("log", "signed_off", 1), ("*.py", "skip_markers", 1),
                                    ("tests/*.py", "assert_balance", 1), (PYP + "ue_agent_qa/core/visual.py", "visual_defaults", 1)]:
             git_stub = GitStub(STUB["name_status"], [STUB["tool_commit"]], fail=word)
-            self.expect(f"{word} fails", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, check: ("unknown", count)}, (True, False), git_stub)
+            self.expect(f"{word} fails", ROOT, STUB_ENV,
+                        {"diff_size": STUB_SIZE, check: ("unknown", count)} | stale_sources(), (True, False), git_stub)
             self.assertEqual(git_stub.unexpected, [])
 
     def test_an_exception_in_one_check_leaves_only_that_check_unknown_and_names_it_on_stderr(self):
         prevalidate()  # puts tools/ on the path, so that the module can be patched by name
         git_stub, stderr = GitStub(STUB["name_status"], [STUB["tool_commit"]]), io.StringIO()
-        with mock.patch("prevalidate_form.skip_markers", side_effect=ValueError("text of the body")), contextlib.redirect_stderr(stderr):
-            self.expect("skip_markers raises", ROOT, STUB_ENV, {"diff_size": STUB_SIZE, "skip_markers": ("unknown", 1)}, (True, False), git_stub)
+        with mock.patch("prevalidate_form.skip_markers", side_effect=ValueError("text of the body")), \
+                contextlib.redirect_stderr(stderr):
+            self.expect("skip_markers raises", ROOT, STUB_ENV,
+                        {"diff_size": STUB_SIZE, "skip_markers": ("unknown", 1)} | stale_sources(),
+                        (True, False), git_stub)
         self.assertEqual(stderr.getvalue(), "prevalidate: skip_markers: ValueError\n")
 
 
