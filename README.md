@@ -110,6 +110,7 @@ To check determinism, run `compare_to_baseline` twice on a scene that matches th
 - `compare_to_baseline` is read-only, yet it writes evidence under `Saved/UEAgentQA/`, outside version control.
 - The Epic plugins this project builds on, such as `ModelContextProtocol` and `ToolsetRegistry`, are experimental in Unreal Engine 5.8.
 - The pull request pre-validation does not run Unreal: it shows that the evidence is complete, from the right commit and consistent, not that the capture came from the editor.
+- When the bot leaves no comment on a pull request, the pre-validation of that pull request did not happen; a missing comment does not mean that it passed.
 - A -diff rule in .gitattributes makes git treat a file as binary, so diff_size, skip_markers, assert_balance and visual_defaults cannot read its lines; any change to a .gitattributes file sets touches_validation.
 - Editing the pull request description does not run the pre-validation again; it runs on every push to the pull request.
 - A pull request description larger than about 128 KiB exceeds the runner's limit for an environment variable, and the validator step fails.

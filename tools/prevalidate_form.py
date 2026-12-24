@@ -45,22 +45,23 @@ def git_text(rc, out):
 
 
 def template_sections(body):
-    """Each template title must be a line of its own, "## <title>", with text under it besides comments and blanks."""
+    """Each template title must be a line of its own, "## <title>", with text under it besides comments and blanks.
+    As GitHub renders it, comments go out before the body is cut into sections: a title inside one does not count."""
     if _above_ceiling(body):
         return "unknown", 1
-    sections = _sections(body)
-    empty = sum(1 for title in TITLES if not _uncomment(sections.get(title, "")).strip())
+    sections = _sections(_uncomment(body))
+    empty = sum(1 for title in TITLES if not sections.get(title, "").strip())
     return ("missing", empty) if empty else ("ok", 0)
 
 
 def linked_issue(body, behaviour_change):
     """A behaviour change needs an issue number in the linked issue section, or a closing word and a number anywhere,
-    outside comments."""
+    outside comments. A section title inside a comment does not count, as in template_sections."""
     if not behaviour_change:
         return "ok", 0
     if _above_ceiling(body):
         return "unknown", 1
-    if _ISSUE.search(_uncomment(_sections(body).get("Linked issue", ""))) or _CLOSING.search(_uncomment(body)):
+    if _ISSUE.search(_sections(_uncomment(body)).get("Linked issue", "")) or _CLOSING.search(_uncomment(body)):
         return "ok", 0
     return "missing", 1
 

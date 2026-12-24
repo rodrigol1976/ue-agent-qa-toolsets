@@ -92,7 +92,7 @@ def run(root, env, git=None):
         raise CannotJudge("git cannot list the changed files")
     changed = _changed(out)
     behaviour = any(path.startswith(PLUGIN) and not path.startswith(TESTS) for _, path in changed)
-    touches = any(_touches_validation(path) for _, path in changed)
+    touches = any(touches_validation(path) for _, path in changed)
     scope = sorted({path.split("/")[1] for status, path in changed if status[:1] in ("A", "M", "T")
                     and path.startswith("evidence/") and (path.count("/") >= 2 or _is_run_id(path.split("/")[1]))})
     states = dict(zip(IDS[:8], prevalidate_form.form_checks(_form_outputs(git, base, head), env.get("PR_BODY", ""),
@@ -373,7 +373,7 @@ def _changed(out):
             for n in range(0, len(parts), 2)]
 
 
-def _touches_validation(path):
+def touches_validation(path):
     """True when a changed path can alter what the validator runs or trusts: its own code and the workflows, a module
     the plugin folder or the package start would load, a baseline, a .gitattributes or a compiled file."""
     parts = path.split("/")
