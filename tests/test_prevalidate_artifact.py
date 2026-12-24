@@ -11,7 +11,9 @@ import pathlib
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
 from test_prevalidate import GIT_ENV
 from test_prevalidate_comment import SENTINEL, comment, prevalidate  # the latter puts tools/ on the import path
@@ -32,6 +34,7 @@ CHANGES = [  # (what is wrong with the document, how to break it, the reason cod
     ("a wrong level", lambda d: d["checks"][0].update(level=2), "level"),
     ("a level of True", lambda d: d["checks"][0].update(level=True), "level"),
     ("a status off the five", lambda d: d["checks"][0].update(status=SENTINEL), "status"),
+    ("a status that is a list", lambda d: d["checks"][0].update(status=["ok"]), "status"),
     ("a negative count", lambda d: d["checks"][0].update(count=-1), "count"),
     ("a count that is a bool", lambda d: d["checks"][0].update(count=True), "count"),
     ("a count above a billion", lambda d: d["checks"][0].update(count=10 ** 9 + 1), "count")]
@@ -110,6 +113,7 @@ class ArtifactTests(unittest.TestCase):
                  ("a file of 64 KiB and a byte", lambda f: put(f, text.ljust(65537)), "size"),
                  ("bytes that are not UTF-8", lambda f: put(f, b"\xff" + text), "encoding"), ("text that is not JSON", lambda f: put(f, b"{"), "json"),
                  ("nesting of 30000 levels", lambda f: put(f, b"[" * 30000 + b"]" * 30000), "json"),
+                 ("a FIFO in place of the file", lambda f: (path(f).unlink(), os.mkfifo(path(f))), "file"),
                  ("a JSON list", lambda f: put(f, b"[]"), "keys"),
                  ("a folder that is a link", link_folder, "folder"), ("no folder", shutil.rmtree, "folder")]
         for name, break_it, code in cases:
@@ -117,3 +121,22 @@ class ArtifactTests(unittest.TestCase):
                 folder = self.stage()
                 break_it(folder)
                 self.assertEqual(self.read(folder), (None, f"artifact: {code}\n"))
+
+    def test_a_fifo_is_refused_without_blocking(self):
+        for name, lie in (("a plain FIFO", False), ("a FIFO that lstat reports as a file", True)):
+            with self.subTest(name):
+                folder = self.stage()
+                (fifo := folder / "prevalidation.json").unlink()
+                os.mkfifo(fifo)
+                real, found = os.lstat, []
+                fake = lambda path, *a, **k: real(__file__) if lie and str(path) == str(fifo) else real(path, *a, **k)
+                worker = threading.Thread(target=lambda: found.append(self.read(folder)), daemon=True)
+                with mock.patch.object(os, "lstat", fake):
+                    worker.start()
+                    worker.join(5)
+                    blocked = worker.is_alive()
+                    if blocked:  # a writer lets a reader that is stuck in open() go on
+                        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+                        worker.join(5)
+                self.assertFalse(blocked, "read_artifact blocks on a FIFO")
+                self.assertEqual(found, [(None, "artifact: file\n")])

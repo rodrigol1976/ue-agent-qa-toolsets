@@ -1,8 +1,8 @@
-"""GitHub side of the prevalidation comment: API client, inputs, pull request lookup and validation list.
+"""GitHub side of the prevalidation comment: reads the inputs and the artifact, then keeps one comment of its own
+and the label on the pull request.
 
-Invalid input writes a fixed message to stderr and exits with 2 before any network call; the token, the input values and
-reply bodies never reach the output. Posting the comment is not wired yet.
-"""
+Invalid input writes a fixed message to stderr and exits with 2 before any network call. The token and reply bodies
+never reach the output; an API failure or an unexpected reply exits with 2 after one fixed line on stderr."""
 import http.client
 import json
 import os
@@ -23,9 +23,14 @@ ARTIFACT = "prevalidation.json"
 STATUSES = ("ok", "suspect", "unknown", "missing", "mismatch")
 _TOP = {"schema", "schema_version", "pr_number", "head_sha", "behaviour_change", "touches_validation", "checks"}
 _ITEM = {"id", "level", "status", "count"}
-TIMEOUT = 10  # seconds of one API connection
+TIMEOUT = 10  # seconds of each connect or read of an API connection, not of the whole call
 PER_PAGE = 100
 LABEL = "prevalidation-not-ok"
+MARKER = "<!-- ue-agent-qa:prevalidation -->"  # first line of the one comment the job keeps
+BOT = "github-actions[bot]"
+ARTIFACT_NAME = "prevalidation"
+TOUCHED = ("This pull request changes files the prevalidation relies on, so the label `prevalidation-not-ok` "
+           "stays on whatever the result.")
 CI_WORKFLOW = ".github/workflows/ci.yml"
 CONCLUSIONS = ("success", "failure", "cancelled", "skipped", "timed_out", "action_required", "neutral", "stale",
                "startup_failure")
@@ -98,7 +103,8 @@ class Api:
 
 
 def connect_github():
-    """The connection the comment job talks through: certificate and host checked, no proxy, TIMEOUT seconds."""
+    """The connection the comment job talks through: certificate and host checked, no proxy, and TIMEOUT seconds for
+    each connect or read, not for the whole call."""
     return http.client.HTTPSConnection("api.github.com", timeout=TIMEOUT)
 
 
@@ -196,9 +202,11 @@ def _artifact_checks(folder, pr_number, head_sha):
         raise _Refused("entries")
     path = os.path.join(folder, ARTIFACT)
     try:
-        if not stat.S_ISREG(os.lstat(path).st_mode):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
             raise _Refused("file")
-        with open(path, "rb") as handle:
+        with os.fdopen(fd, "rb") as handle:
             data = handle.read(MAX_JSON + 1)
     except OSError:
         raise _Refused("file") from None
@@ -235,14 +243,88 @@ def _artifact_checks(folder, pr_number, head_sha):
     return checks
 
 
-def main():
+def comment_body(head_sha, checks, listed, conclusion, hit):
+    """The text of the one comment: MARKER, then the result of the checks or why there is none."""
+    head = head_sha[:12]
+    if checks is not None:
+        passed = sum(status == "ok" for _, status, _ in checks)
+        lines = [MARKER, f"Prevalidation of {head}: {passed} of {len(prevalidate.IDS)} checks ok.", "",
+                 "| check | status | count |", "|---|---|---|"]
+        lines += [f"| {check} | {status} | {count} |" for check, status, count in checks]
+    elif listed:
+        lines = [MARKER, f"The prevalidation result of {head} could not be read."]
+    else:
+        lines = [MARKER, f"Prevalidation of {head} did not run (ci: {conclusion})."]
+    if hit:
+        lines += ["", TOUCHED]
+    return "\n".join(lines)
+
+
+def artifact_listed(api, run_id):
+    """Whether ci run `run_id` lists an artifact named ARTIFACT_NAME, expired or not; ApiError on any other shape."""
+    reply = api.call("GET", f"/actions/runs/{run_id}/artifacts?name={ARTIFACT_NAME}")
+    if type(reply) is not dict or type(reply.get("total_count")) is not int or reply["total_count"] < 0:
+        raise ApiError("artifact list: unexpected shape")
+    return reply["total_count"] > 0
+
+
+def find_comment(comments):
+    """The id of the first comment of BOT whose first line is MARKER, or None; ApiError if an entry has no int id."""
+    if not all(type(c) is dict and type(c.get("id")) is int for c in comments):
+        raise ApiError("issue comments: unexpected shape")
+    for c in comments:
+        user, body = c.get("user"), c.get("body")
+        if type(user) is dict and user.get("login") == BOT and type(body) is str and body.splitlines()[:1] == [MARKER]:
+            return c["id"]
+    return None
+
+
+def run(api, inputs):
+    """Keep the comment and the label of the pull request whose head the ci run tested; the exit status."""
+    head_sha = inputs["HEAD_SHA"]
+    pulls = matching_pulls(open_pulls(api), head_sha, inputs["HEAD_REPOSITORY"], inputs["HEAD_BRANCH"])
+    if not pulls:
+        sys.stderr.write(f"prevalidate_comment: no open pull request has head {head_sha[:12]}; nothing to do\n")
+        return 0
+    if len(pulls) > 1:
+        sys.stderr.write(f"prevalidate_comment: more than one open pull request has head {head_sha[:12]}\n")
+        return 2
+    number = pulls[0]["number"]
+    checks = read_artifact(inputs["ARTIFACT_DIR"], number, head_sha)
+    listed = checks is None and artifact_listed(api, inputs["RUN_ID"])
+    files, complete = api.pages(f"/pulls/{number}/files", 30)
+    hit = touched(files, complete)
+    body = comment_body(head_sha, checks, listed, inputs["CONCLUSION"], hit)
+    wanted = checks is None or hit or any(status != "ok" for _, status, _ in checks)
+    if wanted:
+        api.call("POST", f"/issues/{number}/labels", {"labels": [LABEL]})
+    comments, complete = api.pages(f"/issues/{number}/comments", 50)
+    if not complete:
+        raise ApiError(f"GET /issues/{number}/comments: 5000 or more comments")
+    found = find_comment(comments)
+    if found is None:
+        api.call("POST", f"/issues/{number}/comments", {"body": body})
+    else:
+        api.call("PATCH", f"/issues/comments/{found}", {"body": body})
+    if not wanted:
+        api.remove_label(number)
+    return 2 if listed else 0
+
+
+def main(env=os.environ, connect=connect_github):
     try:
-        read_inputs(os.environ)
+        inputs = read_inputs(env)
     except InputError as err:
         sys.stderr.write(f"prevalidate_comment: {err}\n")
         return 2
-    sys.stderr.write("prevalidate_comment: the comment is not posted yet\n")
-    return 2
+    try:
+        return run(Api(inputs["GITHUB_TOKEN"], inputs["GITHUB_REPOSITORY"], connect), inputs)
+    except ApiError as err:
+        sys.stderr.write(f"prevalidate_comment: {err}\n")
+        return 2
+    except (KeyError, TypeError, AttributeError):  # a reply of an unexpected shape: its text never reaches the output
+        sys.stderr.write("prevalidate_comment: unexpected API reply\n")
+        return 2
 
 
 if __name__ == "__main__":

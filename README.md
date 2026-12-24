@@ -23,7 +23,7 @@ These toolsets close that gap. Every tool returns evidence a reviewer, human or 
 1. **Visual regression from named cameras** (`VisualRegressionTools`). Capture from a saved, named camera position, compare against a stored reference, and return a verdict against a configurable threshold, with the diff image as proof.
 2. **Foundation.** A content-only plugin, with Python and no C++ module, around a pure core that never imports the editor.
 3. **Public CI without the editor.** The tests of the pure core run on every push to `main` and on every pull request.
-4. **Automatic pull request pre-validation.** Every pull request gets a check of its form and its evidence at the three levels described in [CONTRIBUTING.md](CONTRIBUTING.md).
+4. **Automatic pull request pre-validation.** Every pull request gets a check of its form and its evidence at the three levels described in [CONTRIBUTING.md](CONTRIBUTING.md). After the `ci` workflow, a bot keeps one comment on the pull request with the status of each of the 17 checks, or says that the pre-validation did not run or that its result could not be read; the label `prevalidation-not-ok` marks every pull request that is not fully `ok` and every one that changes the files the pre-validation relies on.
 
 ## v0.2 scope
 
@@ -110,7 +110,7 @@ To check determinism, run `compare_to_baseline` twice on a scene that matches th
 - `compare_to_baseline` is read-only, yet it writes evidence under `Saved/UEAgentQA/`, outside version control.
 - The Epic plugins this project builds on, such as `ModelContextProtocol` and `ToolsetRegistry`, are experimental in Unreal Engine 5.8.
 - The pull request pre-validation does not run Unreal: it shows that the evidence is complete, from the right commit and consistent, not that the capture came from the editor.
-- When the bot leaves no comment on a pull request, the pre-validation of that pull request did not happen; a missing comment does not mean that it passed.
+- When the bot leaves no comment on a pull request, the pre-validation of that pull request did not happen; a missing comment does not mean that it passed. The comment names the commit it reports on, so a comment about an older commit means that the latest push was not reported.
 - A -diff rule in .gitattributes makes git treat a file as binary, so diff_size, skip_markers, assert_balance and visual_defaults cannot read its lines; any change to a .gitattributes file sets touches_validation.
 - Editing the pull request description does not run the pre-validation again; it runs on every push to the pull request.
 - A pull request description larger than about 128 KiB exceeds the runner's limit for an environment variable, and the validator step fails.
