@@ -33,5 +33,5 @@ All notable changes to this project are documented here. The format follows
 
 ### Known issues
 
-- The files of a pull request are read after the pull request is found by its commit, so a push between the two reads makes the label decision use the newer files with the earlier result; the next push decides again. The fix is planned for 0.2.0.
-- When the artifact is opened and reading the metadata of the opened file fails, the descriptor is not closed before the tool exits with an error; the process ends right after. The fix is planned for 0.2.0.
+- The files of a pull request are read after the pull request is found by its commit, so a push between the two reads makes the label decision and the note about the files the pre-validation relies on use the newer files with the result of the earlier commit; the next push decides again. The fix is planned for 0.2.0.
+- When the artifact is opened and reading the metadata of the opened file fails, the descriptor stays open for the rest of the run, which still writes the comment that the result could not be read and exits with an error. The fix is planned for 0.2.0.
