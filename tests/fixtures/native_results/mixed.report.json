@@ -1,0 +1,91 @@
+{
+  "schema": "ue-agent-qa.test-report",
+  "schema_version": 1,
+  "status": "failed",
+  "source": {
+    "native_tool": "AutomationTestToolset.AutomationTestToolset.GetTestResults",
+    "native_totals": {
+      "passed": 2,
+      "failed": 2,
+      "skipped": 1,
+      "total": 7
+    },
+    "native_totals_mismatch": false
+  },
+  "summary": {
+    "total": 7,
+    "passed": 2,
+    "failed": 2,
+    "skipped": 1,
+    "not_run": 1,
+    "in_progress": 1,
+    "unknown": 0,
+    "duration_s": 2.483
+  },
+  "tests": [
+    {
+      "name": "Project.Editor.Smoke.Breaks",
+      "outcome": "failed",
+      "native_state": "Fail",
+      "duration_s": 1.25,
+      "errors": [
+        "Expected 3 but got 4",
+        "Second failure"
+      ],
+      "warnings": [
+        "Retried once"
+      ]
+    },
+    {
+      "name": "Project.Editor.Smoke.Busy",
+      "outcome": "in_progress",
+      "native_state": "InProcess",
+      "duration_s": 0.333,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "Project.Editor.Smoke.Optional",
+      "outcome": "skipped",
+      "native_state": "Skipped",
+      "duration_s": 0.0,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "Project.Editor.Smoke.Silent",
+      "outcome": "failed",
+      "native_state": "Fail",
+      "duration_s": 0.1,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "Project.Editor.Smoke.Waiting",
+      "outcome": "not_run",
+      "native_state": "Not Run",
+      "duration_s": 0.0,
+      "errors": [],
+      "warnings": []
+    },
+    {
+      "name": "Project.Editor.Smoke.Warns",
+      "outcome": "passed",
+      "native_state": "Success",
+      "duration_s": 0.5,
+      "errors": [],
+      "warnings": [
+        "Deprecated call",
+        "Slow frame"
+      ]
+    },
+    {
+      "name": "Standalone",
+      "outcome": "passed",
+      "native_state": "Success",
+      "duration_s": 0.3,
+      "errors": [],
+      "warnings": []
+    }
+  ]
+}

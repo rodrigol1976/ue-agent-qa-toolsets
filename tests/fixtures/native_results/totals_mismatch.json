@@ -1,0 +1,11 @@
+{
+  "tests": [
+    {"name": "Project.Core.Beta", "state": "Fail", "duration": 0.2, "errors": ["Boom"], "warnings": []},
+    {"name": "Project.Core.Alpha", "state": "Success", "duration": 0.1, "errors": [], "warnings": []}
+  ],
+  "passed": 3,
+  "failed": 0,
+  "skipped": 0,
+  "total": 3,
+  "duration": 0.3
+}

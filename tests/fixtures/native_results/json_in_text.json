@@ -1,0 +1,1 @@
+"{\"tests\": [{\"name\": \"QADemoFixtures.Pass\", \"state\": \"Success\", \"duration\": 0.25, \"errors\": [], \"warnings\": []}, {\"name\": \"QADemoFixtures.Fail\", \"state\": \"Fail\", \"duration\": 0.5, \"errors\": [\"Intentional failure\"], \"warnings\": []}], \"passed\": 1, \"failed\": 1, \"skipped\": 0, \"total\": 2, \"duration\": 0.75}"
