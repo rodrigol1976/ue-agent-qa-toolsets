@@ -1,0 +1,12 @@
+{
+  "tests": [
+    {"name": "Project.Net.Retry", "state": "Succes", "duration": 0.05, "errors": [], "warnings": []},
+    {"name": "Project.Net.Connect", "state": "Success", "duration": 0.2, "errors": [], "warnings": []},
+    {"name": "Project.Net.Handshake", "state": "", "duration": 0.1, "errors": [], "warnings": []}
+  ],
+  "passed": 1,
+  "failed": 0,
+  "skipped": 0,
+  "total": 3,
+  "duration": 0.35
+}

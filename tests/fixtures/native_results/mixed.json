@@ -1,0 +1,16 @@
+{
+  "tests": [
+    {"name": "Standalone", "state": "Success", "duration": 0.3, "errors": [], "warnings": []},
+    {"name": "Project.Editor.Smoke.Warns", "state": "Success", "duration": 0.5, "errors": [], "warnings": ["Deprecated call", "Slow frame"]},
+    {"name": "Project.Editor.Smoke.Waiting", "state": "Not Run", "duration": 0.0, "errors": [], "warnings": []},
+    {"name": "Project.Editor.Smoke.Silent", "state": "Fail", "duration": 0.1, "errors": [], "warnings": []},
+    {"name": "Project.Editor.Smoke.Optional", "state": "Skipped", "duration": 0.0, "errors": [], "warnings": []},
+    {"name": "Project.Editor.Smoke.Busy", "state": "InProcess", "duration": 0.333, "errors": [], "warnings": []},
+    {"name": "Project.Editor.Smoke.Breaks", "state": "Fail", "duration": 1.25, "errors": ["Expected 3 but got 4", "Second failure"], "warnings": ["Retried once"]}
+  ],
+  "passed": 2,
+  "failed": 2,
+  "skipped": 1,
+  "total": 7,
+  "duration": 2.483
+}

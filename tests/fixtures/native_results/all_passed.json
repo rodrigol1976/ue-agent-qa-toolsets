@@ -1,0 +1,12 @@
+{
+  "tests": [
+    {"name": "Project.Gameplay.Zeta", "state": "Success", "duration": 0.25, "errors": [], "warnings": []},
+    {"name": "Project.Gameplay.Alpha", "state": "Success", "duration": 0.5, "errors": [], "warnings": []},
+    {"name": "Project.Gameplay.Mid", "state": "Success", "duration": 0.125, "errors": [], "warnings": []}
+  ],
+  "passed": 3,
+  "failed": 0,
+  "skipped": 0,
+  "total": 3,
+  "duration": 0.875
+}
