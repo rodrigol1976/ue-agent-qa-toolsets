@@ -103,6 +103,13 @@ Two limits are known:
 
 To check determinism, run `compare_to_baseline` twice on a scene that matches the baseline.
 
+### Test reports [access: READ]
+
+The toolset `TestReportTools` never runs a test: start the run with the native `AutomationTestToolset` tool `RunTests`, then report it.
+
+- `report_last_run(label="")` reads the last run through the native `GetTestResults` only and writes `report.json` and `junit.xml` to `<Project>/Saved/UEAgentQA/reports/<report_id>/`. A run started another way, such as from the console, comes back as `no_results`. The optional `label` (lowercase letters, digits, `_` and `-`, up to 32 characters) is checked before anything is read or written and never enters the files, so the same run gives the same bytes. Returns JSON with `summary`, `status`, `report_id`, `evidence_dir` and `counts`.
+- `compare_reports(base_report_id, head_report_id)` writes `reports/<head_report_id>/compare-<base_report_id>.json` with `counts` and the lists `regressed`, `fixed`, `still_failing`, `new_failures`, `added`, `removed`, `unchanged` and `other_changes`. An invalid id, an absent report or a report of another schema or version is refused before anything is written.
+
 ## Known limitations
 
 - The tools return the capture and the difference image as file paths, not as inline images.

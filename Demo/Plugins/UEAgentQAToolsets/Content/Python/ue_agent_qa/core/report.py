@@ -122,7 +122,7 @@ def _cited(value, text=repr):
     """``text(value)`` for a refusal message, cut to the first 197 characters and ``...`` above 200."""
     try:
         shown = text(value)
-    except ValueError:  # an integer above the limit of integer to text conversion, alone or inside a list
+    except (ValueError, RecursionError):  # an integer too large to turn into text, or a value nested too deep
         return "<%s too large to show>" % type(value).__name__
     return shown if len(shown) <= _CITED else shown[:_CITED - 3] + "..."
 
