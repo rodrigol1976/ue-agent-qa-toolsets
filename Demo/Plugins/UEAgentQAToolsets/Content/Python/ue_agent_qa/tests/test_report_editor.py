@@ -128,7 +128,7 @@ class ReportLastRunTests(Case):
         answer = json.loads(self.run_tool("report_last_run", "smoke"))
         built = report.build_report(RUN)
         folder = answer["report_id"]
-        self.assertLessEqual({"report.json", "junit.xml"}, set(os.listdir(os.path.join(self.reports, folder))))
+        self.assertEqual({"report.json", "junit.xml"}, set(os.listdir(os.path.join(self.reports, folder))))
         for name, text in (("report.json", report.dumps_report(built)), ("junit.xml", report.junit_xml(built))):
             with self.subTest(name):
                 self.assertEqual(self.read(folder, name), text)
