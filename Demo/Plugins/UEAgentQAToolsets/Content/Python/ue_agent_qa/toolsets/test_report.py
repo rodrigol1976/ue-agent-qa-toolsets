@@ -55,10 +55,11 @@ class TestReportTools(unreal.ToolsetDefinition):
 
         Args:
             label: optional, lowercase letters, digits, ``_`` and ``-``, 1 to 32 characters; checked before
-                anything is read or written, and never written to the files.
+                anything is read or written, returned as ``label`` and never stored, in the files or elsewhere.
 
         Returns:
-            JSON with ``summary``, ``status``, ``report_id``, ``evidence_dir`` and ``counts``.
+            JSON with ``summary``, ``status``, ``report_id``, ``evidence_dir``, ``counts`` and ``label``, the
+                label as given (``""`` without one) and stored nowhere.
         """
         if label != "":
             ids.validate_label(label)
@@ -69,7 +70,7 @@ class TestReportTools(unreal.ToolsetDefinition):
         counts, status = built["summary"], built["status"]
         summary = "%s: %d passed, %d failed of %d tests" % (status, counts["passed"], counts["failed"], counts["total"])
         return json.dumps({"summary": summary, "status": status, "report_id": report_id,
-                           "evidence_dir": os.path.dirname(files[0]), "counts": counts})
+                           "evidence_dir": os.path.dirname(files[0]), "counts": counts, "label": label})
 
     @toolset_registry.tool_call
     @staticmethod
