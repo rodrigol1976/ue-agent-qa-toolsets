@@ -52,7 +52,7 @@ def save_baseline_at(name, overwrite=False, *, baselines_dir=None, visual_dir=No
     if image is None:
         raise NativeToolError("%s: no usable image, nothing saved" % _CAPTURE_NATIVE)
     data = _sidecar("../UEAgentQA/baselines/%s.png" % name, name, value, image, fov, pose)
-    run_id, run_dir = _reserve_run(_visual_dir() if visual_dir is None else visual_dir)
+    run_id, run_dir = _paths._reserve_run(_visual_dir() if visual_dir is None else visual_dir)
     os.makedirs(baselines, exist_ok=True)
     mode = "wb" if overwrite else "xb"
     _write(png_path, png.encode_png(image.width, image.height, image.pixels), mode)
@@ -90,7 +90,7 @@ def compare_at(name, max_changed_ratio=0.001, pixel_tolerance=8, *, baselines_di
     result, diff = verdict.assemble(name=name, baseline=baseline, baseline_sidecar=reference, capture=image,
                                     capture_fov=fov, current_map=_current_map(),
                                     max_changed_ratio=max_changed_ratio, pixel_tolerance=pixel_tolerance)
-    run_id, run_dir = _reserve_run(_visual_dir() if visual_dir is None else visual_dir)
+    run_id, run_dir = _paths._reserve_run(_visual_dir() if visual_dir is None else visual_dir)
     files = [("baseline", "baselines", png_path), ("baseline_sidecar", "baselines", json_path)]
     if image is not None:
         image_rel = "UEAgentQA/visual/%s/capture.png" % run_id
@@ -143,20 +143,6 @@ def _sidecar(image_rel, name, value, image, fov, transform):
         captured_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         provenance=[{"tool": "ue_agent_qa", "version": __version__, "native": _CAPTURE_NATIVE,
                      "camera_fov": fov, "native_transform": transform}])
-
-
-def _reserve_run(visual_dir):
-    """Create the run folder ``<visual_dir>/<run_id>``; an existing one gets the suffix -2, -3..."""
-    stamp, index = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), 1
-    while True:
-        run_id = stamp if index == 1 else "%s-%d" % (stamp, index)
-        run_dir = os.path.join(visual_dir, ids.validate_run_id(run_id))
-        try:
-            os.makedirs(run_dir)
-        except FileExistsError:
-            index += 1
-            continue
-        return run_id, run_dir
 
 
 def _read(path):

@@ -103,6 +103,13 @@ Two limits are known:
 
 To check determinism, run `compare_to_baseline` twice on a scene that matches the baseline.
 
+### Test reports [access: READ]
+
+The toolset `TestReportTools` never runs a test: start the run with the native `AutomationTestToolset` tool `RunTests`, then report it.
+
+- `report_last_run(label="")` reads the last run through the native `GetTestResults` only and writes `report.json` and `junit.xml` to `<Project>/Saved/UEAgentQA/reports/<report_id>/`. A run started another way, such as from the console, comes back as `no_results`. The optional `label` (lowercase letters, digits, `_` and `-`, up to 32 characters) is checked before anything is read or written and comes back as `label` in the answer. It is never stored, in the files or anywhere else, so the same run gives the same bytes. Returns JSON with `summary`, `status`, `report_id`, `evidence_dir`, `counts` and `label`.
+- `compare_reports(base_report_id, head_report_id)` writes `reports/<head_report_id>/compare-<base_report_id>.json` with `counts` and the lists `regressed`, `fixed`, `still_failing`, `new_failures`, `added`, `removed`, `unchanged` and `other_changes`. An invalid id, an absent report or a report of another schema or version is refused before anything is written.
+
 ## Known limitations
 
 - The tools return the capture and the difference image as file paths, not as inline images.
@@ -116,6 +123,8 @@ To check determinism, run `compare_to_baseline` twice on a scene that matches th
 - A pull request description larger than about 128 KiB exceeds the runner's limit for an environment variable, and the validator step fails.
 - The capture uses the game view of the active viewport, so with more than one viewport open, only the active one is captured.
 - The files of a pull request are read after the pull request is found by its commit; if a push arrives between the two reads, the label decision and the note about the files the pre-validation relies on use the newer files with the result of the earlier commit, and the run of the next push decides again.
+- The test report covers only the last run started through the native `RunTests` tool; a run started another way, such as from the console, comes back as `no_results`.
+- The label of `report_last_run` comes back as `label` in the answer and is not stored, neither in `report.json` and `junit.xml` nor anywhere else, so the caller has to keep the label with its report.
 
 ## Pull requests from forks
 

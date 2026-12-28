@@ -19,6 +19,8 @@ WRITE = "WRITE"
 TOOL_ACCESS = {
     "VisualRegressionTools.save_baseline": WRITE,
     "VisualRegressionTools.compare_to_baseline": READ,
+    "TestReportTools.report_last_run": READ,
+    "TestReportTools.compare_reports": READ,
 }
 
 
