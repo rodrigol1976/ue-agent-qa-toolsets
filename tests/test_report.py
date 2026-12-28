@@ -18,12 +18,33 @@ skipped count Success, Fail and Skipped only; total is the number of entries):
     in native order.
   - `errors` and `warnings` keep every item: same count, same order, repeats and full text.
   - `dumps_report(report)` is indent 2, ASCII, with one final newline.
+  - `junit_xml(report)` gives the text of `junit.xml`: the XML 1.0 declaration, `testsuites` (name `ue-agent-qa`, then
+    `tests`, `failures`, `errors`, `skipped`, `time`) with one `testsuite` (name `UnrealAutomation`, the same
+    attributes), indented by 2. `failures` counts failed, `errors` in_progress plus unknown, `skipped` skipped plus
+    not_run, `time` is `%.3f`. One `testcase` per test in report order: `classname` up to the last dot and `name`
+    after it (`UnrealAutomation` and the whole name without a dot), `time`. Failed has a `failure` whose message is
+    the first error and whose text is every error, one per line (message `native state: <state>` without errors);
+    skipped and not_run have `skipped`, in_progress and unknown have `error`, both with `native state: <state>`;
+    every warning, one per line, is the `system-out`. Nothing is cut. A character outside XML 1.0 becomes U+FFFD in
+    the XML only. The same report gives the same bytes.
+  - `compare(base, head)` takes two reports and gives lists of names in code order. Green is passed, red is failed,
+    unknown or in_progress, neutral is skipped or not_run. A name in both is in exactly one of `still_failing` (red
+    in both), `fixed` (red, then green), `regressed` (not red, then red), `unchanged` (same outcome, not red) and
+    `other_changes` (the rest, as `{name, base, head}`). A name only in head is in `added`, and in `new_failures` too
+    when red; a name only in base is in `removed`.
+  - A refusal of `build_report` cites a value with at most 200 characters (the first 197 and `...`) and a value that
+    Python will not turn into text as `<T too large to show>`, with `T` the type name; no message passes 500
+    characters. An entry that is not an object is refused by position and type before its name is read, and a
+    repeated name is invalid at its second occurrence, so the first invalid entry in native order is the one named.
 Each test imports the module itself, so each fails on its own while the module does not exist.
 
 Deliberately not fixed (the contract is silent, or no source was read for it): a name that is only blank; `tests`,
 `errors` or `warnings` given as a tuple or another sequence; a negative zero duration; white space other than the
-space inside a state; the words of an error message beyond the test name; the spelling of the states the engine
-really writes (the fixtures use both spellings where the state map covers both); whether the input is left as it was.
+space inside a state; the words of an error message beyond the test name, the position, the type and the forms
+above; whether the cut of a cited value counts its quotes; the spelling of the states the engine really writes (the
+fixtures use both spellings where the state map covers both); whether the input is left as it was; a final newline of
+the XML; the keys of the `compare` result beyond the eight lists (`counts` included); what `junit_xml` writes for a
+passed test that carries errors.
 Positives and near-miss negatives in similar number.
 """
 import importlib
@@ -31,6 +52,7 @@ import json
 import os
 import types
 import unittest
+import xml.etree.ElementTree as ET
 
 from ue_agent_qa.core.native import parse_result
 
@@ -345,6 +367,296 @@ class DeterminismTest(unittest.TestCase):
             with self.subTest(order=label):
                 self.assertEqual(bytes_of(dict(data, tests=order)), want)
         self.assertNotEqual(bytes_of(fixture("all_passed.json")), want)  # a different run does change the bytes
+
+
+RESULT = {"Success": None, "Fail": "failure", "Skipped": "skipped", "Not Run": "skipped", "NotRun": "skipped",
+          "InProcess": "error", "In Process": "error", "Mystery": "error", "": "error", "Succes": "error",
+          "Failed": "error"}
+TRICKY = ["a<b & \"c\">d 'e'", "R&amp;D"]
+INVALID = ["\x00", "\x01", "\x08", "\x0b", "\x0c", "\x0e", "\x1f", "\ud800", "\udfff", "\ufffe", "\uffff"]
+VALID = "\t\x7f\x85\ud7ff\ue000\ufffd\U0001f600"
+HEAD = ('<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="ue-agent-qa" %s>\n'
+        '  <testsuite name="UnrealAutomation" %s>\n')
+
+
+def junit(*entries):
+    return api().junit_xml(report_of(*entries))
+
+
+def cases_of(xml):
+    return ET.fromstring(xml).findall("testsuite/testcase")
+
+
+def triple(case):  # failure message, failure text and system-out text of a case
+    return case[0].get("message"), case[0].text, case[1].text
+
+
+class JUnitTest(unittest.TestCase):
+    """Standard library ElementTree, two-space indentation, the XML 1.0 declaration first."""
+
+    def test_header_root_suite_and_cases_come_first_with_attributes_in_order(self):
+        xml = api().junit_xml(api().build_report(fixture("all_passed.json")))
+        attrs = 'tests="3" failures="0" errors="0" skipped="0" time="0.875"'
+        self.assertTrue(xml.startswith(HEAD % (attrs, attrs)), xml[:300])
+        self.assertEqual([(c.get("classname"), c.get("name"), c.get("time")) for c in cases_of(xml)],
+                         [("Project.Gameplay", "Alpha", "0.500"), ("Project.Gameplay", "Mid", "0.125"),
+                          ("Project.Gameplay", "Zeta", "0.250")])
+
+    def test_suite_counts_combine_the_states_as_the_mapping_says(self):
+        states = ["Success", "Fail", "Skipped", "Not Run", "InProcess", "Mystery", ""]
+        root = ET.fromstring(junit(*[entry("A.T%d" % n, state=s, duration=0.25) for n, s in enumerate(states)]))
+        want = {"name": "ue-agent-qa", "tests": "7", "failures": "1", "errors": "3", "skipped": "2", "time": "1.750"}
+        self.assertEqual(list(root.attrib.items()), list(want.items()))
+        self.assertEqual(root.find("testsuite").attrib, dict(want, name="UnrealAutomation"))
+        empty = ET.fromstring(api().junit_xml(api().build_report(fixture("empty.json"))))
+        self.assertEqual((empty.get("tests"), empty.get("time"), len(empty.findall("testsuite")),
+                          len(empty.findall("testsuite/testcase"))), ("0", "0.000", 1, 0))
+
+    def test_classname_is_up_to_the_last_dot_and_name_is_what_follows(self):
+        cases = cases_of(junit(entry("Project.Editor.Smoke.Case"), entry("QADemoFixtures.Pass"), entry("Standalone")))
+        self.assertEqual([(c.get("classname"), c.get("name")) for c in cases],
+                         [("Project.Editor.Smoke", "Case"), ("QADemoFixtures", "Pass"),
+                          ("UnrealAutomation", "Standalone")])
+
+    def test_each_state_maps_to_its_result_element(self):
+        api()
+        for text, tag in RESULT.items():
+            with self.subTest(state=text):
+                case = cases_of(junit(entry("A.B", state=text)))[0]
+                self.assertEqual([(c.tag, c.get("message"), (c.text or "").strip()) for c in case],
+                                 [] if tag is None else [(tag, "native state: " + text, "")])
+
+    def test_failure_has_first_error_as_message_every_error_as_text_and_warnings_follow(self):
+        cases = cases_of(junit(entry("A.B", state="Fail", duration=0.1, errors=["first", "second", "third"],
+                                     warnings=["w1", "w2"]),
+                               entry("A.C", state="Fail", errors=["only"]), entry("A.D", warnings=["w3"]),
+                               entry("A.E")))
+        self.assertEqual([[(c.tag, c.get("message"), c.text) for c in case] for case in cases],
+                         [[("failure", "first", "first\nsecond\nthird"), ("system-out", None, "w1\nw2")],
+                          [("failure", "only", "only")], [("system-out", None, "w3")], []])
+
+    def test_every_error_and_warning_is_kept_whole_without_a_cut(self):
+        api()
+        for size in (1001, 1200):  # above the usual cut-offs: 10, 20, 50, 100, 500 and 1,000
+            errors, warnings = many("error", size), many("warning", size)
+            with self.subTest(size=size):
+                case = cases_of(junit(entry("A.B", state="Fail", errors=errors, warnings=warnings)))[0]
+                self.assertEqual((case[0].get("message"), case[0].text, case[1].text),
+                                 (errors[0], "\n".join(errors), "\n".join(warnings)))
+
+    def test_markup_characters_are_escaped_and_survive_a_round_trip(self):
+        api()
+        for text in TRICKY:
+            with self.subTest(text=text):
+                xml = junit(entry("A.B", state="Fail", errors=[text], warnings=[text]), entry("A.C", state=text),
+                            entry("X." + text))
+                cases = cases_of(xml)
+                self.assertEqual(triple(cases[0]), (text,) * 3)
+                self.assertEqual(cases[1][0].get("message"), "native state: " + text)
+                self.assertEqual((cases[2].get("classname"), cases[2].get("name")), ("X", text))
+                self.assertNotIn(text, xml)
+
+    def test_characters_outside_xml_1_0_become_replacement_in_the_xml_only(self):
+        rep = api()
+        for char in INVALID:
+            with self.subTest(char=repr(char)):
+                text = "bad%sdata" % char
+                report = report_of(entry("A.B", state="Fail", errors=[text], warnings=[text]),
+                                   entry("A.C", state="Odd" + char), entry("A.D" + char))
+                xml = rep.junit_xml(report)
+                cases = cases_of(xml)
+                self.assertEqual(triple(cases[0]), ("bad\ufffddata",) * 3)
+                self.assertEqual(cases[1][0].get("message"), "native state: Odd\ufffd")
+                self.assertEqual((cases[2].get("classname"), cases[2].get("name")), ("A", "D\ufffd"))
+                self.assertNotIn(char, xml)
+                self.assertEqual(json.loads(rep.dumps_report(report))["tests"][0]["errors"], [text])  # JSON keeps it
+
+    def test_characters_valid_in_xml_1_0_are_kept(self):
+        text = "ok" + VALID + "end"
+        case = cases_of(junit(entry("A.B", state="Fail", errors=[text], warnings=[text])))[0]
+        self.assertEqual(triple(case), (text,) * 3)
+
+    def test_golden_junit_for_the_mixed_run(self):
+        xml = api().junit_xml(api().build_report(fixture("mixed.json")))
+        self.assertEqual(xml.removesuffix("\n"), read("mixed.junit.xml").removesuffix("\n"))
+
+
+class JUnitDeterminismTest(unittest.TestCase):
+    """The same report gives the same `junit.xml` bytes, whatever the native order."""
+
+    def test_same_report_and_any_native_order_give_the_same_xml(self):
+        rep = api()
+        data = fixture("mixed.json")
+
+        def xml_of(native_run):
+            return rep.junit_xml(rep.build_report(native_run))
+
+        want, report = xml_of(data), rep.build_report(data)
+        self.assertEqual((rep.junit_xml(report), rep.junit_xml(report)), (want, want))
+        for label, order in (("reversed", data["tests"][::-1]), ("rotated", data["tests"][3:] + data["tests"][:3])):
+            with self.subTest(order=label):
+                self.assertEqual(xml_of(dict(data, tests=order)), want)
+        self.assertNotEqual(xml_of(fixture("all_passed.json")), want)  # a different run does change the bytes
+
+
+LISTS = ["regressed", "fixed", "still_failing", "new_failures", "added", "removed", "unchanged", "other_changes"]
+BOTH = ["still_failing", "fixed", "regressed", "unchanged", "other_changes"]
+OUTCOMES = ["passed", "failed", "unknown", "in_progress", "skipped", "not_run"]
+NATIVE_OF = {"passed": "Success", "failed": "Fail", "unknown": "Mystery", "in_progress": "InProcess",
+             "skipped": "Skipped", "not_run": "NotRun"}
+U, R, F, S, O = "unchanged", "regressed", "fixed", "still_failing", "other_changes"
+GRID = {  # base outcome -> list where each head outcome (OUTCOMES order) lands
+    "passed": [U, R, R, R, O, O], "failed": [F, S, S, S, O, O], "unknown": [F, S, S, S, O, O],
+    "in_progress": [F, S, S, S, O, O], "skipped": [O, R, R, R, U, O], "not_run": [O, R, R, R, O, U],
+}
+
+
+def run_of(outcome_by_name):
+    return report_of(*[entry(name, state=NATIVE_OF[outcome]) for name, outcome in outcome_by_name.items()])
+
+
+def names(result, key):
+    return [item["name"] if isinstance(item, dict) else item for item in result[key]]
+
+
+class CompareTest(unittest.TestCase):
+    """Green is passed, red is failed, unknown or in_progress, neutral is skipped or not_run."""
+
+    def test_new_failure_in_head_is_listed_as_added_and_new_failure(self):
+        rep = api()
+        base = run_of({"QADemoFixtures.Pass": "passed"})
+        head = run_of({"QADemoFixtures.Pass": "passed", "QADemoFixtures.Fail": "failed"})
+        result = rep.compare(base, head)
+        self.assertEqual({key: result[key] for key in LISTS},
+                         {"regressed": [], "fixed": [], "still_failing": [], "new_failures": ["QADemoFixtures.Fail"],
+                          "added": ["QADemoFixtures.Fail"], "removed": [], "unchanged": ["QADemoFixtures.Pass"],
+                          "other_changes": []})
+        back = rep.compare(head, base)
+        self.assertEqual((back["removed"], back["added"], back["new_failures"], back["unchanged"]),
+                         (["QADemoFixtures.Fail"], [], [], ["QADemoFixtures.Pass"]))
+
+    def test_every_pair_of_outcomes_lands_in_exactly_one_list(self):
+        rep = api()
+        for base_outcome in OUTCOMES:
+            for head_outcome, expected in zip(OUTCOMES, GRID[base_outcome]):
+                with self.subTest(base=base_outcome, head=head_outcome):
+                    result = rep.compare(run_of({"T.A": base_outcome}), run_of({"T.A": head_outcome}))
+                    self.assertEqual([key for key in BOTH if names(result, key) == ["T.A"]], [expected])
+                    self.assertEqual(sum(len(result[key]) for key in BOTH), 1)
+                    self.assertEqual((result["added"], result["removed"], result["new_failures"]), ([], [], []))
+                    if expected == O:
+                        self.assertEqual(result[O], [{"name": "T.A", "base": base_outcome, "head": head_outcome}])
+
+    def test_only_head_is_added_and_only_the_red_ones_are_new_failures(self):
+        rep = api()
+        for outcome in OUTCOMES:
+            with self.subTest(outcome=outcome):
+                grown = rep.compare(run_of({"K": "passed"}), run_of({"K": "passed", "N": outcome}))
+                red = outcome in ("failed", "unknown", "in_progress")
+                self.assertEqual((grown["added"], grown["new_failures"]), (["N"], ["N"] if red else []))
+                self.assertEqual((grown[U], grown["removed"], grown[R]), (["K"], [], []))
+                shrunk = rep.compare(run_of({"K": "passed", "G": outcome}), run_of({"K": "passed"}))
+                self.assertEqual((shrunk["removed"], shrunk["added"], shrunk["new_failures"]), (["G"], [], []))
+
+    def test_the_seven_lists_partition_the_names_of_both_runs_and_are_in_code_order(self):
+        was = {"a": "failed", "b": "failed", "c": "passed", "d": "passed", "e": "skipped", "f": "unknown",
+               "gone": "failed", "Gone": "passed", "n": "passed", "N": "passed"}
+        now = {"a": "failed", "b": "passed", "c": "failed", "d": "passed", "e": "not_run", "f": "skipped",
+               "new": "failed", "New": "failed", "n": "failed", "N": "failed"}
+        result = api().compare(run_of(was), run_of(now))
+        covered = sum((names(result, key) for key in BOTH + ["added", "removed"]), [])
+        self.assertEqual(sorted(covered), sorted(was.keys() | now.keys()))  # each name of the union, in one list only
+        self.assertEqual({key: names(result, key) for key in LISTS},
+                         {R: ["N", "c", "n"], F: ["b"], S: ["a"], "new_failures": ["New", "new"],
+                          "added": ["New", "new"], "removed": ["Gone", "gone"], U: ["d"], O: ["e", "f"]})
+
+
+BIG = "x" * 20000
+HUGE = 10**4301  # one digit above what Python turns into text
+LONG = "Long." + BIG
+
+
+class RefusalMessageTest(unittest.TestCase):
+    """The refusal names the first invalid entry in native order, cites values up to a limit and stays short."""
+
+    refuses = ReportContractTest.refuses  # the message of the `ValueError` (exactly that type) for a run
+
+    def test_duration_that_is_a_huge_integer_names_the_test_and_is_never_turned_into_text(self):
+        api()
+        for value in (HUGE, -HUGE):
+            with self.subTest(bits=value.bit_length(), negative=value < 0):
+                message = self.refuses(native(entry("Huge.Time", duration=value)))
+                self.assertIn("Huge.Time", message)
+                self.assertIn("<int too large to show>", message)
+                self.assertLessEqual(len(message), 500)
+        for value in (10**4299, -10**4299):  # near miss: 4,300 digits still turn into text, and are cut in the message
+            with self.subTest(near_miss_negative=value < 0):
+                message = self.refuses(native(entry("Huge.Time", duration=value)))
+                self.assertIn("Huge.Time", message)
+                self.assertLessEqual(len(message), 500)
+
+    def test_entry_that_is_not_an_object_is_refused_by_position_and_type_not_by_name(self):
+        api()
+        for item in ("A.B", None, [], 7, 1.5):
+            for position in (0, 1, 2):
+                tests = [entry("A.%d" % n) for n in range(3)]
+                tests[position] = item
+                with self.subTest(item=item, position=position):
+                    message = self.refuses({"tests": tests})
+                    self.assertIn("tests[%d]" % position, message)
+                    self.assertIn(type(item).__name__, message)
+                    self.assertNotIn("name", message.lower())
+        message = self.refuses({"tests": [entry("A.B"), [], 7]})  # only the first invalid entry is named
+        self.assertEqual(("tests[1]" in message, "tests[2]" in message), (True, False))
+        for bad in ({}, entry(name=""), entry(name=7), entry(name=None)):  # near miss: an object keeps the name message
+            with self.subTest(entry=bad):
+                self.assertIn("name", self.refuses({"tests": [entry("A.B"), bad]}).lower())
+
+    def test_long_names_and_values_are_cited_up_to_a_limit_and_the_message_stays_within_500(self):
+        api()
+        runs = {"repeated name": native(entry(LONG), entry(LONG)), "bad duration": native(entry(LONG, duration=-1)),
+                "bad duration text": native(entry(LONG, duration=BIG)), "bad errors": native(entry(LONG, errors=BIG)),
+                "bad warnings": native(entry(LONG, warnings=[BIG, 1])),
+                "name that is a list": native(entry(name=[BIG])),
+                "entry of a type with a long name": {"tests": [type("W" * 20000, (), {})()]}}
+        for label, run in runs.items():
+            with self.subTest(label):
+                message = self.refuses(run)
+                self.assertLessEqual(len(message), 500)
+                self.assertNotIn("x" * 250, message)
+        short = "Short." + "y" * 140  # near miss: under the limit the name is cited whole, and the report is not cut
+        for run in (native(entry(short), entry(short)), native(entry(short, duration=-1))):
+            self.assertIn(short, self.refuses(run))
+        item = report_of(entry(LONG, state="Fail", errors=[BIG], warnings=[BIG]))["tests"][0]
+        self.assertEqual((item["name"], item["errors"], item["warnings"]), (LONG, [BIG], [BIG]))
+
+    def test_a_cited_integer_too_large_for_text_is_shown_by_the_type_of_the_value(self):
+        api()
+        cases = [("duration", native(entry("T.A", duration=HUGE)), "T.A", "<int too large to show>"),
+                 ("errors int", native(entry("T.A", errors=HUGE)), "T.A", "<int too large to show>"),
+                 ("errors list", native(entry("T.A", errors=["ok", HUGE])), "T.A", "<list too large to show>"),
+                 ("warnings nested", native(entry("T.A", warnings=[[HUGE]])), "T.A", "<list too large to show>"),
+                 ("name int", {"tests": [entry(name=HUGE)]}, "", "<int too large to show>"),
+                 ("name list", {"tests": [entry(name=[HUGE])]}, "", "<list too large to show>")]
+        for label, run, test_name, shown in cases:
+            with self.subTest(label):
+                message = self.refuses(run)
+                self.assertIn(test_name, message)
+                self.assertIn(shown, message)
+                self.assertLessEqual(len(message), 500)
+
+    def test_a_repeated_name_and_another_invalid_entry_are_named_by_native_order(self):
+        api()
+        bad = entry("Z.Bad", duration=-1)
+        for label, tests, named, other in (
+                ("repeat first", [entry("A.B"), entry("A.B"), bad], "A.B", "Z.Bad"),
+                ("invalid first", [bad, entry("A.B"), entry("A.B")], "Z.Bad", "A.B"),
+                ("invalid between", [entry("A.B"), bad, entry("A.B")], "Z.Bad", "A.B"),
+                ("repeat sorts last", [entry("Z.Dup"), entry("Z.Dup"), entry("A.B", duration=-1)], "Z.Dup", "A.B")):
+            with self.subTest(label):
+                message = self.refuses(native(*tests))
+                self.assertIn(named, message)
+                self.assertNotIn(other, message)
 
 
 if __name__ == "__main__":
