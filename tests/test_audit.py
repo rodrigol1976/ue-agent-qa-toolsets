@@ -7,8 +7,9 @@ there are plausible ones built from the demo script, not read from an editor):
     implausible_scale, `SCALE_MIN` is 0.01, `SCALE_MAX` is 100.0 and `IGNORED_CLASSES` is
     frozenset({"WorldSettings", "Brush"}), matched by the exact class name: a subclass, such as a volume, is audited.
   - `validate_snapshot(snapshot)` gives None or raises ValueError whose message names the invalid field: schema and
-    version, types, a scale that is not three finite numbers (a boolean is not a number) and a material cited by an
-    actor that is missing from `materials`. `audit` validates first and never gives a partial document.
+    version (the integer 1: `True` and `1.0` are refused), types, a scale that is not three finite numbers (a boolean
+    is not a number) and a material cited by an actor that is missing from `materials`. `audit` validates first and
+    never gives a partial document.
   - The counts and the five rules look only at audited actors (class not ignored) and at their materials: a material
     used only by an ignored actor is neither counted nor flagged.
   - `audit(snapshot, rules="")` gives the document of `findings.json`, keys in this order: schema, schema_version,
@@ -16,21 +17,23 @@ there are plausible ones built from the demo script, not read from an editor):
     A finding has rule, severity, object_path, message and details, in that order, and the findings are ordered by
     rule and then by object path as text, not by the order of RULES.
   - Info findings, with the level as object path: `actor_count` ("%d actors in the level", `details.by_class`) and
-    `material_count` ("%d materials used in the level", `details.materials`, sorted, each once). Warnings:
+    `material_count` ("%d materials used in the level", `details.materials`, sorted, each once); the classes of
+    `details.by_class` come in text order, whatever the order of the actors. Warnings:
     `actor_outside_folder` (actor path; "actor is not in a folder"; folder "" or "None"; `details.label`),
     `implausible_scale` (one per actor; an axis is plausible when 0.01 <= abs(value) <= 100; "scale is outside 0.01
     to 100 on axis x, z"; details `label` then `axes`) and `material_without_texture` (material path; "material
     uses no texture"; no textures; `details.used_by`, the sorted actor paths).
   - `parse_rules(text="")` gives a tuple in the order of RULES: "" is all, spaces are trimmed, a repeat is dropped; a
-    name outside RULES raises ValueError that cites the five valid names; `audit` runs only those rules.
+    name outside RULES raises ValueError that cites the five valid names; `audit` runs only those rules. A `rules`
+    that is not text (None, 0, a list, a boolean) raises TypeError in both, even when it looks empty.
   - `dumps_findings(document)` is indent 2, ASCII, one final newline; the same level gives the same bytes.
 Each test imports the module itself, so each fails on its own while the module does not exist.
 
 Deliberately not fixed (the contract is silent): the words of a refusal beyond the field or the five names; an empty
 name between commas or a text of spaces only in `rules`; a material that no actor cites; a material used by an
-ignored and an audited actor, whether `used_by` lists the first; the key order of `by_class`; the order of paths that
-differ only in letter case; a boolean `schema_version`; an integer too large for a float in a scale; whether the
-input snapshot is left as it was; `rules` as a list or a tuple in the document.
+ignored and an audited actor, whether `used_by` lists the first; the order of paths that differ only in letter case;
+an integer too large for a float in a scale; whether the input snapshot is left as it was; `rules` as a list or a
+tuple in the document.
 Positives and near-miss negatives in similar number.
 """
 import importlib
@@ -110,6 +113,7 @@ def paths(findings):
 INVALID = [  # path of the field, bad value; the message must name the last key of the path
     (("schema",), "ue-agent-qa.scene-audit"), (("schema",), None), (("schema",), MISSING),
     (("schema_version",), 2), (("schema_version",), 0), (("schema_version",), "1"), (("schema_version",), MISSING),
+    (("schema_version",), True), (("schema_version",), 1.0),
     (("level",), 7), (("level",), MISSING), (("actors",), None), (("actors",), ["x"]), (("actors",), MISSING),
     (("materials",), None), (("materials",), ["x"]), (("materials",), MISSING), (("materials", 0, "path"), None),
     (("materials", 0, "textures"), "T"), (("materials", 0, "textures"), MISSING), (("actors", 0, "path"), 5),
@@ -390,6 +394,37 @@ class DeterminismTest(unittest.TestCase):
                          ["{", '  "schema": "ue-agent-qa.scene-audit",', '  "schema_version": 1,'])
         self.assertEqual(list(back), ["schema", "schema_version", "level", "rules", "counts", "findings"])
         self.assertEqual(only(back, "actor_outside_folder")[0]["details"]["label"], "L_Caf\u00e9")
+
+
+NOT_TEXT = [None, 0, [], ["actor_count"], True]
+
+
+class RulesTextTest(unittest.TestCase):
+    def test_rules_that_are_not_text_are_refused(self):
+        calls = {"parse_rules": api().parse_rules, "audit": lambda value: audit(snap([actor("A")]), value)}
+        for name, call in calls.items():
+            for value in NOT_TEXT:
+                with self.subTest(call=name, rules=value):
+                    with self.assertRaises(TypeError):
+                        call(value)
+
+    def test_the_empty_text_is_still_all_five_rules(self):
+        mod = api()
+        self.assertEqual((mod.parse_rules(""), mod.parse_rules()), (FIVE, FIVE))
+        self.assertEqual(audit(snap([actor("A")]), "")["rules"], list(FIVE))
+
+
+class ByClassOrderTest(unittest.TestCase):
+    def test_by_class_comes_in_text_order(self):
+        mod = api()
+        classes = ["StaticMeshActor", "DirectionalLight", "BlockingVolume", "StaticMeshActor"]
+        doc = audit(snap([actor("A%d" % number, cls=cls) for number, cls in enumerate(classes)]))
+        expected = ["BlockingVolume", "DirectionalLight", "StaticMeshActor"]
+        self.assertEqual(list(only(doc, "actor_count")[0]["details"]["by_class"]), expected)
+        written = json.loads(mod.dumps_findings(doc))
+        self.assertEqual(list(only(written, "actor_count")[0]["details"]["by_class"]), expected)
+        self.assertEqual(only(written, "actor_count")[0]["details"]["by_class"], {
+            "BlockingVolume": 1, "DirectionalLight": 1, "StaticMeshActor": 2})
 
 
 if __name__ == "__main__":
