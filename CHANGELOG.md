@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Test report: the pure module `core.report` (the stable `report.json` v1, the `junit.xml` and the pure comparison of two runs) and the toolset `TestReportTools`, with `report_last_run(label="")` [access: READ], which reads the last run only through the native `GetTestResults` tool and writes `report.json` and `junit.xml`, the same bytes for the same run, and `compare_reports(base_report_id, head_report_id)` [access: READ], which writes `compare-<base>.json` with `counts` and the eight lists and refuses an invalid id, an absent report or a report of another schema or version without writing anything. The label comes back as `label` in the answer and is not stored.
+- Test report: the pure module `core.report` (the stable `report.json` v1, the `junit.xml` and the pure comparison of two runs) and the toolset `TestReportTools`. `report_last_run(label="")` [access: READ] reads the last run only through the native `GetTestResults` tool and writes `report.json` and `junit.xml`, the same bytes for the same run. `compare_reports(base_report_id, head_report_id)` [access: READ] writes `compare-<base>.json` with `counts` and the eight lists, and refuses an invalid id, an absent report or a report of another schema or version without writing anything. The label comes back as `label` in the answer and is not stored.
 
 ## [0.1.0] - 2026-12-24
 
