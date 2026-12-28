@@ -40,11 +40,11 @@ Each test imports the module itself, so each fails on its own while the module d
 
 Deliberately not fixed (the contract is silent, or no source was read for it): a name that is only blank; `tests`,
 `errors` or `warnings` given as a tuple or another sequence; a negative zero duration; white space other than the
-space inside a state; the words of an error message beyond the test name, the position, the type and the forms
-above; the spelling of the states the engine really writes (the
-fixtures use both spellings where the state map covers both); whether the input is left as it was; a final newline of
-the XML; the keys of the `compare` result beyond the eight lists (`counts` included); what `junit_xml` writes for a
-passed test that carries errors.
+space inside a state; the words of an error message beyond the test name, the position, the type, the forms above
+and two anchors (`: duration` after a cited name, `is repeated` after a repeated one); the spelling of the states
+the engine really writes (the fixtures use both spellings where the state map covers both); whether the input is
+left as it was; a final newline of the XML; the keys of the `compare` result beyond the eight lists (`counts`
+included); what `junit_xml` writes for a passed test that carries errors.
 Positives and near-miss negatives in similar number.
 """
 import importlib
@@ -477,6 +477,12 @@ class JUnitTest(unittest.TestCase):
         self.assertEqual(triple(case), (text,) * 3)
         self.assertEqual(cases_of(junit(entry("A.B", state="Fail", errors=["a\rb"])))[0][0].get("message"), "a\rb")
 
+    def test_a_carriage_return_in_the_text_of_an_element_is_kept_as_it_is(self):
+        # ElementTree writes a carriage return in an attribute as `&#13;`, so only the element text shows it
+        xml = junit(entry("A.B", state="Fail", errors=["a\rb"]))
+        self.assertIn("a\rb", xml)
+        self.assertNotIn("a\ufffdb", xml)
+
     def test_golden_junit_for_the_mixed_run(self):
         xml = api().junit_xml(api().build_report(fixture("mixed.json")))
         self.assertEqual(xml.removesuffix("\n"), read("mixed.junit.xml").removesuffix("\n"))
@@ -581,7 +587,7 @@ class CompareTest(unittest.TestCase):
 
 
 BIG = "x" * 20000
-HUGE = 10**4301  # one digit above what Python turns into text
+HUGE = 10**4301  # 4,302 digits: two above the 4,300 that Python still turns into text
 LONG = "Long." + BIG
 
 
@@ -658,6 +664,24 @@ class RefusalMessageTest(unittest.TestCase):
                 self.assertIn(test_name, message)
                 self.assertIn(shown, message)
                 self.assertLessEqual(len(message), 500)
+
+    def test_a_value_nested_too_deep_to_show_is_cited_by_its_type_and_never_raises_recursion_error(self):
+        api()
+        deep = []
+        for _ in range(100000):  # far past the recursion limit that `repr` obeys
+            deep = [deep]
+        cases = [("errors", native(entry("T.A", errors=deep)), "T.A"),
+                 ("warnings", native(entry("T.A", warnings=deep)), "T.A"), ("name", {"tests": [entry(name=deep)]}, "")]
+        for label, run, test_name in cases:
+            with self.subTest(label):
+                message = self.refuses(run)
+                self.assertIn(test_name, message)
+                self.assertIn("<list too large to show>", message)
+                self.assertLessEqual(len(message), 500)
+        shallow = [[[1]]]  # near miss: nested, but `repr` shows it, so it is cited as text
+        message = self.refuses(native(entry("T.A", errors=shallow)))
+        self.assertIn(repr(shallow), message)
+        self.assertNotIn("too large to show", message)
 
     def test_a_repeated_name_and_another_invalid_entry_are_named_by_native_order(self):
         api()

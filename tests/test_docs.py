@@ -106,6 +106,9 @@ class ReadmeTest(DocTest):
     def test_readme_usage_names_the_baseline_tools_and_the_camera_call(self):
         self.check("Usage", ["save_baseline", "compare_to_baseline", "SetCameraTransform"])
 
+    def test_readme_usage_names_the_two_test_report_tools(self):
+        self.check("Usage", ["report_last_run", "compare_reports"])
+
     def test_readme_known_limitations_lists_each_of_the_six_limits(self):
         self.check("Known limitations", groups=LIMITATIONS)
 
