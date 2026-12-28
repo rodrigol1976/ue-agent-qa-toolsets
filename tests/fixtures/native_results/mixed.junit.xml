@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="ue-agent-qa" tests="7" failures="2" errors="1" skipped="2" time="2.483">
+  <testsuite name="UnrealAutomation" tests="7" failures="2" errors="1" skipped="2" time="2.483">
+    <testcase classname="Project.Editor.Smoke" name="Breaks" time="1.250">
+      <failure message="Expected 3 but got 4">Expected 3 but got 4
+Second failure</failure>
+      <system-out>Retried once</system-out>
+    </testcase>
+    <testcase classname="Project.Editor.Smoke" name="Busy" time="0.333">
+      <error message="native state: InProcess" />
+    </testcase>
+    <testcase classname="Project.Editor.Smoke" name="Optional" time="0.000">
+      <skipped message="native state: Skipped" />
+    </testcase>
+    <testcase classname="Project.Editor.Smoke" name="Silent" time="0.100">
+      <failure message="native state: Fail" />
+    </testcase>
+    <testcase classname="Project.Editor.Smoke" name="Waiting" time="0.000">
+      <skipped message="native state: Not Run" />
+    </testcase>
+    <testcase classname="Project.Editor.Smoke" name="Warns" time="0.500">
+      <system-out>Deprecated call
+Slow frame</system-out>
+    </testcase>
+    <testcase classname="UnrealAutomation" name="Standalone" time="0.300" />
+  </testsuite>
+</testsuites>
