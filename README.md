@@ -123,6 +123,8 @@ The toolset `TestReportTools` never runs a test: start the run with the native `
 - A pull request description larger than about 128 KiB exceeds the runner's limit for an environment variable, and the validator step fails.
 - The capture uses the game view of the active viewport, so with more than one viewport open, only the active one is captured.
 - The files of a pull request are read after the pull request is found by its commit; if a push arrives between the two reads, the label decision and the note about the files the pre-validation relies on use the newer files with the result of the earlier commit, and the run of the next push decides again.
+- The test report covers only the last run started through the native `RunTests` tool; a run started another way, such as from the console, comes back as `no_results`.
+- The label of `report_last_run` comes back as `label` in the answer and is not stored, neither in the two files nor anywhere else, so tying the label to the `report_id` is left to the caller.
 
 ## Pull requests from forks
 
