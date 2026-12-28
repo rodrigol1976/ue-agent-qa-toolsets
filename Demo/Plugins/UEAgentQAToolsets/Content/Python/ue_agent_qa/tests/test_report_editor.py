@@ -7,15 +7,16 @@ point at it) and, but for the first test, `call_native` is a spy that answers a 
 
 Contract (`toolsets/test_report.py`, class `TestReportTools`):
   - `report_last_run(label="")` reads the last native run through `GetTestResults` only, writes `report.json` and
-    `junit.xml` in `reports/<report_id>/` (the label is in neither), and answers JSON whose first key is `summary`;
-    a run that the native `RunTests` did not start (the console, this group) comes back `no_results`;
+    `junit.xml` in `reports/<report_id>/` (the label is in neither), and answers JSON whose first key is `summary`
+    and whose `label` is the label received (`""` without one); a run that the native `RunTests` did not start
+    (the console, this group) comes back `no_results`;
   - the same run gives the same bytes in both files, whatever the label; a bad label is refused before anything
     is called or written;
   - `compare_reports(base, head)` refuses an invalid id, an absent report and a report of another schema or
     version, writing nothing; for two good reports it writes `reports/<head>/compare-<base>.json` with `counts`
     and the eight lists;
   - both tools are READ in `TOOL_ACCESS`, and the class is registered under its module path.
-Deliberately not fixed: the keys of the answer beyond `summary` and `status`, `evidence_dir`, the return of
+Deliberately not fixed: the keys of the answer beyond `summary`, `status` and `label`, `evidence_dir`, the return of
 `compare_reports`, the words of the errors beyond the id.
 """
 import importlib
@@ -112,6 +113,7 @@ class ReportLastRunTests(Case):
     def test_a_run_not_started_by_the_native_tool_is_no_results_and_raises_no_native_error(self):
         answer = json.loads(self.run_tool("report_last_run", "", spying=False))  # the real port, this very group
         self.assertEqual(answer["status"], "no_results")
+        self.assertEqual(answer.get("label"), "")
 
     def test_only_get_test_results_is_called_and_compare_reports_calls_nothing(self):
         self.native = RUN
@@ -132,6 +134,7 @@ class ReportLastRunTests(Case):
                 self.assertEqual(self.read(folder, name), text)
                 self.assertNotIn("smoke", text)
         self.assertEqual((list(answer)[0], answer["status"]), ("summary", built["status"]))
+        self.assertEqual(answer.get("label"), "smoke")
         self.assertEqual({tuple(path.split(os.sep)[:2]) for path in self.tree()},
                          {("UEAgentQA",), ("UEAgentQA", "reports")})  # nothing outside the evidence folder
 
@@ -169,10 +172,12 @@ class CompareReportsTests(Case):
         good = self.seed(BASE_ID, BASE)
         schema = self.seed("20261228T102000Z", HEAD, schema="ue-agent-qa.other")
         version = self.seed("20261228T103000Z", HEAD, schema_version=2)
+        bad = self.seed("NOPE", BASE)  # a good report on disk under an id outside the form: only the id check refuses
         before = self.tree()
-        cases = [("invalid base", "NOPE", good, ""), ("invalid head", good, "../x", ""),
-                 ("absent base", MISSING_ID, good, MISSING_ID), ("absent head", good, MISSING_ID, MISSING_ID),
-                 ("other schema", schema, good, schema), ("other version", good, version, version)]
+        cases = [("invalid base", bad, good, bad), ("invalid head", good, bad, bad),
+                 ("path as head", good, "../x", "../x"), ("absent base", MISSING_ID, good, MISSING_ID),
+                 ("absent head", good, MISSING_ID, MISSING_ID), ("other schema", schema, good, schema),
+                 ("other version", good, version, version)]
         for label, base, head, named in cases:
             with self.subTest(label):
                 self.assertIn(named, self.refused("compare_reports", base, head))

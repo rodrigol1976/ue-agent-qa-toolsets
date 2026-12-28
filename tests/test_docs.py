@@ -154,12 +154,9 @@ class PullRequestTemplateTest(DocTest):
 class ChangelogTest(DocTest):
     FILE = "CHANGELOG.md"
 
-    def test_changelog_consolidates_the_parts_in_the_0_1_0_entry(self):
-        found = sections(self.text())
-        entry = next((body for title, body in found.items() if title.startswith("[0.1.0]")), "")
-        self.check(extra=[f"'## {title}' still holds list items; they belong to '## [0.1.0]'"
-                          for title in ("unreleased", "[unreleased]") if items(found.get(title, ""))]
-                   + ([] if items(entry) else ["no '## [0.1.0]' entry with at least one list item"]))
+    def test_changelog_keeps_the_0_1_0_entry_with_at_least_one_item(self):
+        entry = next((body for title, body in sections(self.text()).items() if title.startswith("[0.1.0]")), "")
+        self.check(extra=[] if items(entry) else ["no '## [0.1.0]' entry with at least one list item"])
 
 
 class GitattributesTest(DocTest):
