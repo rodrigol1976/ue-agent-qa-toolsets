@@ -41,7 +41,7 @@ Each test imports the module itself, so each fails on its own while the module d
 Deliberately not fixed (the contract is silent, or no source was read for it): a name that is only blank; `tests`,
 `errors` or `warnings` given as a tuple or another sequence; a negative zero duration; white space other than the
 space inside a state; the words of an error message beyond the test name, the position, the type and the forms
-above; whether the cut of a cited value counts its quotes; the spelling of the states the engine really writes (the
+above; the spelling of the states the engine really writes (the
 fixtures use both spellings where the state map covers both); whether the input is left as it was; a final newline of
 the XML; the keys of the `compare` result beyond the eight lists (`counts` included); what `junit_xml` writes for a
 passed test that carries errors.
@@ -374,7 +374,7 @@ RESULT = {"Success": None, "Fail": "failure", "Skipped": "skipped", "Not Run": "
           "Failed": "error"}
 TRICKY = ["a<b & \"c\">d 'e'", "R&amp;D"]
 INVALID = ["\x00", "\x01", "\x08", "\x0b", "\x0c", "\x0e", "\x1f", "\ud800", "\udfff", "\ufffe", "\uffff"]
-VALID = "\t\x7f\x85\ud7ff\ue000\ufffd\U0001f600"
+VALID = "\t\x20\x7f\x85\ud7ff\ue000\ufffd\U00010000\U0001f600\U0010ffff"
 HEAD = ('<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="ue-agent-qa" %s>\n'
         '  <testsuite name="UnrealAutomation" %s>\n')
 
@@ -475,6 +475,7 @@ class JUnitTest(unittest.TestCase):
         text = "ok" + VALID + "end"
         case = cases_of(junit(entry("A.B", state="Fail", errors=[text], warnings=[text])))[0]
         self.assertEqual(triple(case), (text,) * 3)
+        self.assertEqual(cases_of(junit(entry("A.B", state="Fail", errors=["a\rb"])))[0][0].get("message"), "a\rb")
 
     def test_golden_junit_for_the_mixed_run(self):
         xml = api().junit_xml(api().build_report(fixture("mixed.json")))
@@ -570,6 +571,14 @@ class CompareTest(unittest.TestCase):
                          {R: ["N", "c", "n"], F: ["b"], S: ["a"], "new_failures": ["New", "new"],
                           "added": ["New", "new"], "removed": ["Gone", "gone"], U: ["d"], O: ["e", "f"]})
 
+    def test_lists_are_in_code_order_for_reports_whose_tests_are_not(self):
+        ids = ["%02d" % n for n in range(10)]  # ten names a list, so the order of a set cannot be right by luck
+        base = run_of({p + i: "passed" for p in "BC" for i in ids})
+        head = run_of({p + i: "failed" for p in "CH" for i in ids})
+        result = api().compare(*[dict(run, tests=run["tests"][::-1]) for run in (base, head)])  # reverse code order
+        want = {"regressed": "C", "added": "H", "new_failures": "H", "removed": "B"}
+        self.assertEqual({k: names(result, k) for k in want}, {k: [p + i for i in ids] for k, p in want.items()})
+
 
 BIG = "x" * 20000
 HUGE = 10**4301  # one digit above what Python turns into text
@@ -624,6 +633,11 @@ class RefusalMessageTest(unittest.TestCase):
                 message = self.refuses(run)
                 self.assertLessEqual(len(message), 500)
                 self.assertNotIn("x" * 250, message)
+        cut = LONG[:197] + "..."  # the name as text; the repeated name is cited by `repr`, with its quote in the 197
+        self.assertIn(cut + ": duration", self.refuses(runs["bad duration"]))
+        self.assertIn(repr(LONG)[:197] + "... is repeated", self.refuses(runs["repeated name"]))
+        for size, cited in ((200, "N" * 200), (201, "N" * 197 + "...")):  # near miss: whole at the limit, cut one above
+            self.assertIn(cited + ": duration", self.refuses(native(entry("N" * size, duration=-1))))
         short = "Short." + "y" * 140  # near miss: under the limit the name is cited whole, and the report is not cut
         for run in (native(entry(short), entry(short)), native(entry(short, duration=-1))):
             self.assertIn(short, self.refuses(run))
