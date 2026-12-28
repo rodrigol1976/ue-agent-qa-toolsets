@@ -1,0 +1,76 @@
+{
+  "schema": "ue-agent-qa.scene-audit",
+  "schema_version": 1,
+  "level": "/Game/UEAgentQADemo/Maps/QADemo",
+  "rules": [
+    "actor_count",
+    "material_count",
+    "material_without_texture",
+    "actor_outside_folder",
+    "implausible_scale"
+  ],
+  "counts": {
+    "actors": 6,
+    "materials": 2
+  },
+  "findings": [
+    {
+      "rule": "actor_count",
+      "severity": "info",
+      "object_path": "/Game/UEAgentQADemo/Maps/QADemo",
+      "message": "6 actors in the level",
+      "details": {
+        "by_class": {
+          "DirectionalLight": 1,
+          "StaticMeshActor": 5
+        }
+      }
+    },
+    {
+      "rule": "actor_outside_folder",
+      "severity": "warning",
+      "object_path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_3",
+      "message": "actor is not in a folder",
+      "details": {
+        "label": "QA_Unfoldered"
+      }
+    },
+    {
+      "rule": "implausible_scale",
+      "severity": "warning",
+      "object_path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_4",
+      "message": "scale is outside 0.01 to 100 on axis x, y, z",
+      "details": {
+        "label": "QA_Giant",
+        "axes": [
+          "x",
+          "y",
+          "z"
+        ]
+      }
+    },
+    {
+      "rule": "material_count",
+      "severity": "info",
+      "object_path": "/Game/UEAgentQADemo/Maps/QADemo",
+      "message": "2 materials used in the level",
+      "details": {
+        "materials": [
+          "/Game/UEAgentQADemo/Materials/M_QA_Flat.M_QA_Flat",
+          "/Game/UEAgentQADemo/Materials/M_QA_Textured.M_QA_Textured"
+        ]
+      }
+    },
+    {
+      "rule": "material_without_texture",
+      "severity": "warning",
+      "object_path": "/Game/UEAgentQADemo/Materials/M_QA_Flat.M_QA_Flat",
+      "message": "material uses no texture",
+      "details": {
+        "used_by": [
+          "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_1"
+        ]
+      }
+    }
+  ]
+}

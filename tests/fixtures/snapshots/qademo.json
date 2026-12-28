@@ -1,0 +1,50 @@
+{
+  "schema": "ue-agent-qa.scene-snapshot",
+  "schema_version": 1,
+  "level": "/Game/UEAgentQADemo/Maps/QADemo",
+  "actors": [
+    {
+      "path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.DirectionalLight_0",
+      "class": "DirectionalLight", "label": "QA_Sun", "folder": "QA/Lighting",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": []
+    },
+    {
+      "path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_0",
+      "class": "StaticMeshActor", "label": "QA_Floor", "folder": "QA/Scene",
+      "scale": [20.0, 20.0, 1.0],
+      "materials": ["/Game/UEAgentQADemo/Materials/M_QA_Textured.M_QA_Textured"]
+    },
+    {
+      "path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_1",
+      "class": "StaticMeshActor", "label": "QA_Cube_A", "folder": "QA/Scene",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": ["/Game/UEAgentQADemo/Materials/M_QA_Flat.M_QA_Flat"]
+    },
+    {
+      "path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_2",
+      "class": "StaticMeshActor", "label": "QA_Sphere_B", "folder": "QA/Scene",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": ["/Game/UEAgentQADemo/Materials/M_QA_Textured.M_QA_Textured"]
+    },
+    {
+      "path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_3",
+      "class": "StaticMeshActor", "label": "QA_Unfoldered", "folder": "None",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": ["/Game/UEAgentQADemo/Materials/M_QA_Textured.M_QA_Textured"]
+    },
+    {
+      "path": "/Game/UEAgentQADemo/Maps/QADemo.QADemo:PersistentLevel.StaticMeshActor_4",
+      "class": "StaticMeshActor", "label": "QA_Giant", "folder": "QA/Fixtures",
+      "scale": [150.0, 150.0, 150.0],
+      "materials": ["/Game/UEAgentQADemo/Materials/M_QA_Textured.M_QA_Textured"]
+    }
+  ],
+  "materials": [
+    {"path": "/Game/UEAgentQADemo/Materials/M_QA_Flat.M_QA_Flat", "textures": []},
+    {
+      "path": "/Game/UEAgentQADemo/Materials/M_QA_Textured.M_QA_Textured",
+      "textures": ["/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"]
+    }
+  ]
+}

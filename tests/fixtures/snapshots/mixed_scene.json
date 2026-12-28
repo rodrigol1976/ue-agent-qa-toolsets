@@ -1,0 +1,57 @@
+{
+  "schema": "ue-agent-qa.scene-snapshot",
+  "schema_version": 1,
+  "level": "/Game/Fixtures/Maps/Mixed",
+  "actors": [
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.BlockingVolume_0",
+      "class": "BlockingVolume", "label": "Blocker", "folder": "",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": []
+    },
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.Brush_0",
+      "class": "Brush", "label": "Brush", "folder": "None",
+      "scale": [0.0, 1.0, 1.0],
+      "materials": ["/Game/Fixtures/Materials/M_BrushOnly.M_BrushOnly"]
+    },
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.DirectionalLight_0",
+      "class": "DirectionalLight", "label": "Sun", "folder": "Lighting",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": []
+    },
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.StaticMeshActor_0",
+      "class": "StaticMeshActor", "label": "Crate_A", "folder": "Props",
+      "scale": [1.0, 1.0, 1.0],
+      "materials": ["/Game/Fixtures/Materials/M_Bare.M_Bare"]
+    },
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.StaticMeshActor_1",
+      "class": "StaticMeshActor", "label": "Crate_B", "folder": "Props",
+      "scale": [0.0099, 1.0, 100.01],
+      "materials": ["/Game/Fixtures/Materials/M_Bare.M_Bare"]
+    },
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.StaticMeshActor_2",
+      "class": "StaticMeshActor", "label": "Crate_C", "folder": "None",
+      "scale": [0.5, -1.0, 150.0],
+      "materials": ["/Game/Fixtures/Materials/M_Wood.M_Wood"]
+    },
+    {
+      "path": "/Game/Fixtures/Maps/Mixed.Mixed:PersistentLevel.WorldSettings",
+      "class": "WorldSettings", "label": "WorldSettings", "folder": "",
+      "scale": [0.0, 0.0, 0.0],
+      "materials": []
+    }
+  ],
+  "materials": [
+    {"path": "/Game/Fixtures/Materials/M_Bare.M_Bare", "textures": []},
+    {"path": "/Game/Fixtures/Materials/M_BrushOnly.M_BrushOnly", "textures": []},
+    {
+      "path": "/Game/Fixtures/Materials/M_Wood.M_Wood",
+      "textures": ["/Game/Fixtures/Textures/T_Wood.T_Wood"]
+    }
+  ]
+}
