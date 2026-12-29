@@ -105,7 +105,7 @@ To check determinism, run `compare_to_baseline` twice on a scene that matches th
 
 ### Test reports [access: READ]
 
-The toolset `TestReportTools` never runs a test: start the run with the native `AutomationTestToolset` tool `RunTests`, then report it.
+The toolset `TestReportTools` never runs a test: start the run with the native `AutomationTestToolset` tool `RunTests`, then report it. Call the native `DiscoverTests` once per editor session before `ListTests` and `RunTests`, which require it.
 
 - `report_last_run(label="")` reads the last run through the native `GetTestResults` only and writes `report.json` and `junit.xml` to `<Project>/Saved/UEAgentQA/reports/<report_id>/`. A run started another way, such as from the console, comes back as `no_results`. The optional `label` (lowercase letters, digits, `_` and `-`, up to 32 characters) is checked before anything is read or written and comes back as `label` in the answer. It is never stored, in the files or anywhere else, so the same run gives the same bytes. Returns JSON with `summary`, `status`, `report_id`, `evidence_dir`, `counts` and `label`.
 - `compare_reports(base_report_id, head_report_id)` writes `reports/<head_report_id>/compare-<base_report_id>.json` with `counts` and the lists `regressed`, `fixed`, `still_failing`, `new_failures`, `added`, `removed`, `unchanged` and `other_changes`. An invalid id, an absent report or a report of another schema or version is refused before anything is written.
@@ -131,6 +131,7 @@ The toolset `SceneAuditTools` audits the level open in the editor against the sc
 - Without a renderer (the editor opened with `-nullrhi`), the textures of a material come from the asset registry, and a texture used only by a material function is not listed, so the material-without-texture rule can warn more than it should. In that mode only hard package references count.
 - The test report covers only the last run started through the native `RunTests` tool; a run started another way, such as from the console, comes back as `no_results`.
 - The label of `report_last_run` comes back as `label` in the answer and is not stored, neither in `report.json` and `junit.xml` nor anywhere else, so the caller has to keep the label with its report.
+- Through MCP, `audit_current_level` has to be called with `rules`, even when it is `""`, because the tool schema that Unreal Engine 5.8 publishes marks the parameter as required despite its default value; a call with no arguments is refused.
 
 ## Pull requests from forks
 
@@ -159,7 +160,7 @@ The results are in `Demo/Saved/UEAgentQA/automation/index.json`.
 
 ## AI-assisted contributions
 
-This project is developed with Claude (Claude Code), and its content is reviewed and tested like any other contribution. Contributions made with AI assistants are welcome under three conditions:
+Built with the help of Claude Code. Contributions made with AI assistants are welcome under three conditions:
 
 1. Whoever opens the pull request has reviewed the code and understands it.
 2. The tests run and pass, in the editor when the change touches the editor, with the proof attached.
