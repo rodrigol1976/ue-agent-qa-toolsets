@@ -21,9 +21,11 @@ TOUCHED = ("This pull request changes files the prevalidation relies on, so the 
 BOT, LABEL, NO_FILE = "github-actions[bot]", "prevalidation-not-ok", "artifact: entries\n"  # NO_FILE: empty folder
 PULLS, FILES = "GET /pulls?state=open&per_page=100&page=1", "GET /pulls/7/files?per_page=100&page=1"
 COMMENTS = "GET /issues/7/comments?per_page=100&page=1"
+PULL = "GET /pulls/7"  # the second look at the pull request, after its files
 POST_LABEL, POST_COMMENT = "POST /issues/7/labels", "POST /issues/7/comments"
-LABELED = [PULLS, FILES, POST_LABEL, COMMENTS, POST_COMMENT]
-NOT_RUN = [PULLS, "GET /actions/runs/123456/artifacts?name=prevalidation", FILES, POST_LABEL, COMMENTS, POST_COMMENT]
+LABELED = [PULLS, FILES, PULL, POST_LABEL, COMMENTS, POST_COMMENT]
+NOT_RUN = [PULLS, "GET /actions/runs/123456/artifacts?name=prevalidation", FILES, PULL, POST_LABEL, COMMENTS,
+           POST_COMMENT]
 NEW = [ok([{"name": LABEL}]), ok([]), ok({"id": 11}, "201 Created")]  # label on, no comment yet, comment created
 
 
@@ -62,8 +64,8 @@ class MainFlowTests(unittest.TestCase):
         lines = [line.removesuffix(" HTTP/1.1").replace("/repos/octo/repo", "", 1) for line, _, _ in server.seen]
         return code, err.getvalue(), lines, [json.loads(body) for _, _, body in server.seen if body]
 
-    def listed(self, *others, files=(FILE,)):  # the replies for the pull request and its files, then `others`
-        return [self.pulls, ok(files), *others]
+    def listed(self, *others, files=(FILE,)):  # the replies for the pull request, its files and its reread, then more
+        return [self.pulls, ok(files), ok(pull(7, sha=self.head)), *others]
 
     def body(self, doc, passed, touched=False):  # word for word, with a blank line before the table and the note
         rows = [f"| {c['id']} | {c['status']} | {c['count']} |" for c in doc["checks"]]
@@ -74,7 +76,7 @@ class MainFlowTests(unittest.TestCase):
         other = {"id": 5, "user": {"login": "someone"}, "body": MARKER + "\nnot written by the bot"}
         mine = {"id": 9, "user": {"login": BOT}, "body": MARKER + "\nolder text"}
         got = self.drive(self.listed(ok([other, mine]), ok({"id": 9}), empty("404 Not Found")), self.doc)
-        self.assertEqual(got, (0, "", [PULLS, FILES, COMMENTS, "PATCH /issues/comments/9",
+        self.assertEqual(got, (0, "", [PULLS, FILES, PULL, COMMENTS, "PATCH /issues/comments/9",
                                        f"DELETE /issues/7/labels/{LABEL}"], [{"body": self.body(self.doc, 17)}]))
 
     def test_a_check_not_ok_puts_the_label_on_before_a_new_comment(self):  # T2
@@ -88,7 +90,8 @@ class MainFlowTests(unittest.TestCase):
         self.assertEqual(got, (0, "", LABELED, [{"labels": [LABEL]}, {"body": self.body(self.doc, 17, True)}]))
 
     def without_artifact(self, total):  # main() on an empty folder after a failed ci run listing `total` artifacts
-        replies = [self.pulls, ok({"total_count": total, "artifacts": []}), ok([FILE]), *NEW]
+        replies = [self.pulls, ok({"total_count": total, "artifacts": []}), ok([FILE]), ok(pull(7, sha=self.head)),
+                   *NEW]
         return self.drive(replies, None, CONCLUSION="failure")
 
     def test_a_run_without_the_artifact_says_the_prevalidation_did_not_run(self):  # T4
@@ -124,6 +127,22 @@ class MainFlowTests(unittest.TestCase):
                               ("a True count", {"total_count": True}), ("a negative count", {"total_count": -1})):
             with self.subTest(name):
                 self.assertEqual(self.drive([self.pulls, ok(listing)]), (2, text, NOT_RUN[:2], []))
+
+    def test_head_moved_after_files_writes_nothing(self):  # T13
+        moved = [("another head", pull(7, sha="e" * 40)),
+                 ("another repository", pull(7, sha=self.head, repo="other/fork")),
+                 ("another branch", pull(7, sha=self.head, ref="other"))]
+        said = ("prevalidate_comment: the head of pull request #7 moved during the run; "
+                "the run of the new head decides\n")
+        for name, again in moved:
+            with self.subTest(name):
+                got = self.drive([self.pulls, ok([FILE]), ok(again)], self.doc)
+                self.assertEqual(got, (0, said, [PULLS, FILES, PULL], []))
+
+    def test_reread_error_exits_2_without_writes(self):  # T14
+        failed = raw("500 Internal Server Error", SENTINEL.encode(), f"Content-Length: {len(SENTINEL)}")
+        want = (2, "prevalidate_comment: GET /pulls/7: HTTP 500\n", [PULLS, FILES, PULL], [])
+        self.assertEqual(self.drive([self.pulls, ok([FILE]), failed], self.doc), want)
 
 
 class CommentTextTests(unittest.TestCase):

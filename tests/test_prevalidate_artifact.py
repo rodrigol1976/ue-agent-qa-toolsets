@@ -140,3 +140,34 @@ class ArtifactTests(unittest.TestCase):
                         worker.join(5)
                 self.assertFalse(blocked, "read_artifact blocks on a FIFO")
                 self.assertEqual(found, [(None, "artifact: file\n")])
+
+    def test_descriptor_closed_when_fstat_fails(self):  # also when os.fdopen fails: the descriptor is closed either way
+        for broken in ("fstat", "fdopen"):
+            with self.subTest(broken):
+                folder = self.stage()
+                real_open, real_close, opened, closed = os.open, os.close, [], []
+
+                def spy_open(path, *args, **kwargs):  # keeps the descriptor that the artifact file gets
+                    fd = real_open(path, *args, **kwargs)
+                    if os.fspath(path) == str(folder / "prevalidation.json"):
+                        opened.append(fd)
+                    return fd
+
+                def spy_close(fd):
+                    closed.append(fd)
+                    real_close(fd)
+
+                try:
+                    with contextlib.ExitStack() as stack:  # the three swaps last only as long as the call
+                        stack.enter_context(mock.patch.object(os, "open", spy_open))
+                        stack.enter_context(mock.patch.object(os, "close", spy_close))
+                        stack.enter_context(mock.patch.object(os, broken, side_effect=OSError("disk error")))
+                        got = self.read(folder)
+                    self.assertEqual(got, (None, "artifact: file\n"))  # the refusal of today stays
+                    self.assertEqual(len(opened), 1)
+                    self.assertIn(opened[0], closed, "the descriptor of the artifact file stays open")
+                finally:
+                    for fd in opened:  # a descriptor left open must not leak into the next test
+                        if fd not in closed:
+                            with contextlib.suppress(OSError):
+                                real_close(fd)
