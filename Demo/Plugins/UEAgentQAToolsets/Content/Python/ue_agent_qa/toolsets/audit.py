@@ -94,8 +94,9 @@ class SceneAuditTools(unreal.ToolsetDefinition):
                 listing the five, and a value that is not text is a TypeError, both before anything is written.
 
         Returns:
-            JSON with ``summary``, ``level`` (the map package), ``run_id``, ``evidence_dir`` (the run folder),
-                ``counts_by_rule`` (findings per rule that ran, zero included), ``dirty_before`` and ``dirty_after``.
+            JSON with ``summary``, ``level`` (the map package), ``run_id``, ``evidence_dir`` (the run folder
+                relative to the project), ``counts_by_rule`` (findings per rule that ran, zero included),
+                ``dirty_before`` and ``dirty_after``.
         """
         audit.parse_rules(rules)
         dirty_before = _dirty()
@@ -110,5 +111,6 @@ class SceneAuditTools(unreal.ToolsetDefinition):
             raise RuntimeError("dirty packages changed: before %s, after %s" % (dirty_before, dirty_after))
         counts = audit.counts_by_rule(document)
         summary = "%s: %d findings from %d rules" % (snapshot["level"], len(document["findings"]), len(counts))
-        return json.dumps({"summary": summary, "level": snapshot["level"], "run_id": run_id, "evidence_dir": run_dir,
+        rel_dir = os.path.relpath(run_dir, _paths.project_dir()).replace(os.sep, "/")
+        return json.dumps({"summary": summary, "level": snapshot["level"], "run_id": run_id, "evidence_dir": rel_dir,
                            "counts_by_rule": counts, "dirty_before": dirty_before, "dirty_after": dirty_after})

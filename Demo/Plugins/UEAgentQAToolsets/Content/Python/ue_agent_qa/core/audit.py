@@ -56,7 +56,7 @@ def parse_rules(text=""):
     """
     if not isinstance(text, str):
         raise TypeError("rules must be str, got %s" % type(text).__name__)
-    names ={name.strip() for name in text.split(",")} if text else set(RULES)
+    names = {name.strip() for name in text.split(",")} if text else set(RULES)
     unknown = sorted(names.difference(RULES))
     if unknown:
         raise ValueError("unknown rule %s; the valid rules are %s" % (", ".join(map(repr, unknown)), ", ".join(RULES)))
