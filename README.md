@@ -2,7 +2,7 @@
 
 Agent-verifiable QA toolsets for the Unreal MCP plugin (Unreal Engine 5.8+).
 
-> **Status: v0.1.** This is the first usable version, and it is still experimental. Watch the repository or open an issue if you want to follow along or help shape it.
+> **Status: v0.2.** This version adds the test report and the scene audit to the visual regression of v0.1, and it is still experimental. Watch the repository or open an issue if you want to follow along or help shape it.
 
 ## Why
 
