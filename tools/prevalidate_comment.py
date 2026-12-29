@@ -203,10 +203,14 @@ def _artifact_checks(folder, pr_number, head_sha):
     path = os.path.join(folder, ARTIFACT)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        try:  # until os.fdopen owns the descriptor, any way out closes it
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise _Refused("file")
+            handle = os.fdopen(fd, "rb")
+        except BaseException:
             os.close(fd)
-            raise _Refused("file")
-        with os.fdopen(fd, "rb") as handle:
+            raise
+        with handle:
             data = handle.read(MAX_JSON + 1)
     except OSError:
         raise _Refused("file") from None
@@ -293,6 +297,11 @@ def run(api, inputs):
     checks = read_artifact(inputs["ARTIFACT_DIR"], number, head_sha)
     listed = checks is None and artifact_listed(api, inputs["RUN_ID"])
     files, complete = api.pages(f"/pulls/{number}/files", 30)
+    pull = api.call("GET", f"/pulls/{number}")  # the head again: a push since the lookup must not mix two commits
+    if not matching_pulls([pull], head_sha, inputs["HEAD_REPOSITORY"], inputs["HEAD_BRANCH"]):
+        sys.stderr.write(f"prevalidate_comment: the head of pull request #{number} moved during the run; "
+                         "the run of the new head decides\n")
+        return 0
     hit = touched(files, complete)
     body = comment_body(head_sha, checks, listed, inputs["CONCLUSION"], hit)
     wanted = checks is None or hit or any(status != "ok" for _, status, _ in checks)
