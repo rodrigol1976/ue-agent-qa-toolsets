@@ -10,7 +10,8 @@ Contract (`toolsets/audit.py`, class `SceneAuditTools`):
   - `audit_current_level(rules="")` is READ in `TOOL_ACCESS`, its first docstring line ends with `[access: READ]`
     and the class is registered under its module path;
   - the answer is JSON with the keys `summary`, `level`, `run_id`, `evidence_dir`, `counts_by_rule`, `dirty_before`
-    and `dirty_after`, in that order; `evidence_dir` is the run folder `<Saved>/UEAgentQA/audits/<run_id>`;
+    and `dirty_after`, in that order; `evidence_dir` is the run folder `<Saved>/UEAgentQA/audits/<run_id>`
+    relative to the project folder, with `/` (here `<Saved>` is a temporary folder, so it may start with `..`);
   - the run folder holds `snapshot.json` and `findings.json`; nothing else is written anywhere: the dirty packages
     are the same before and after, in the answer and as the editor reports them, and no file of the project changes;
   - `snapshot.json` passes `validate_snapshot` of the core, has actors and materials by path with no path twice,
@@ -133,7 +134,10 @@ class AuditToolTests(Case):
         self.assertEqual(list(answer), KEYS)
         self.assertTrue(isinstance(answer["summary"], str) and answer["summary"])
         self.assertEqual(ids.validate_run_id(answer["run_id"]), answer["run_id"])
-        self.assertEqual(os.path.normpath(answer["evidence_dir"]), os.path.normpath(folder))
+        evidence_dir = answer["evidence_dir"]
+        self.assertFalse(os.path.isabs(evidence_dir))
+        self.assertNotIn("\\", evidence_dir)
+        self.assertEqual(os.path.normpath(os.path.join(_paths.project_dir(), evidence_dir)), os.path.normpath(folder))
         self.assertEqual(set(os.listdir(folder)), FILES)
 
     def test_tool_is_read_and_docstring_agrees(self):
