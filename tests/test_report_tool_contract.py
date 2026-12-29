@@ -135,12 +135,12 @@ class AccessTest(Case):
 
 
 class RegistrationTest(Case):
-    def test_init_registers_both_classes_and_imports_this_one_from_its_module(self):
+    def test_init_registers_the_three_classes_and_imports_this_one_from_its_module(self):
         with open(os.path.join(PACKAGE, "toolsets", "__init__.py"), encoding="utf-8") as handle:
             tree = ast.parse(handle.read())
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "Registration"]
         self.assertEqual([sorted(ast.unparse(e) for e in c.args[0].elts) for c in calls],
-                         [[CLASS, "VisualRegressionTools"]])
+                         [sorted([CLASS, "SceneAuditTools", "VisualRegressionTools"])])
         imports = [(n.module or "", [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
         self.assertTrue(any(m.endswith("test_report") and CLASS in names for m, names in imports), imports)
 
