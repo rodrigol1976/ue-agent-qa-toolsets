@@ -21,6 +21,7 @@ TOOL_ACCESS = {
     "VisualRegressionTools.compare_to_baseline": READ,
     "TestReportTools.report_last_run": READ,
     "TestReportTools.compare_reports": READ,
+    "SceneAuditTools.audit_current_level": READ,
 }
 
 
