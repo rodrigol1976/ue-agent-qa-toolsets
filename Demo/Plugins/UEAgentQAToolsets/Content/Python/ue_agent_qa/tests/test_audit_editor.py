@@ -18,12 +18,15 @@ Contract (`toolsets/audit.py`, class `SceneAuditTools`):
   - QADemo gives exactly five findings (two counts, `QA_Unfoldered` outside a folder, `QA_Giant` out of scale and
     `M_QA_Flat` without a texture), and the same level gives the same bytes in both files on every call;
   - `rules` names rules separated by commas, spaces trimmed; a name outside the five is a ValueError that lists
-    them and a value that is not text is a TypeError, both before any folder is made.
-The paths are matched as the editor gives them: the level by the suffix `QADemo`, an actor by its label (through
-`snapshot.json`) and a material by the suffix `M_QA_Flat.M_QA_Flat`.
-Deliberately not fixed: the value of `counts_by_rule`, the words of `summary`, the form of the names in
-`dirty_before` and `dirty_after`, the key order of `snapshot.json`, the words of the errors beyond the type and the
-five names.
+    them and a value that is not text is a TypeError, both before any folder is made;
+  - `level` is the package of the map, in the answer and in both files; `counts_by_rule` is `{rule: number of
+    findings}` for the rules that ran, in the order of the five, zero included; `snapshot.json` lists the textures
+    of each material, with or without a renderer: none for `M_QA_Flat` and the engine default diffuse texture for
+    `M_QA_Textured`.
+The paths are matched as the editor gives them: the level by its package `/Game/UEAgentQADemo/Maps/QADemo`, an
+actor by its label (through `snapshot.json`) and a material by the suffix `M_QA_Flat.M_QA_Flat`.
+Deliberately not fixed: the words of `summary`, the form of the names in `dirty_before` and `dirty_after`, the key
+order of `snapshot.json`, the words of the errors beyond the type and the five names.
 """
 import importlib
 import json
@@ -141,11 +144,12 @@ class AuditToolTests(Case):
     def test_untouched_qademo_gives_five_findings(self):
         answer, folder = self.run_tool("")
         snapshot, found = self.load(folder, "snapshot.json"), self.load(folder, "findings.json")
-        self.assertTrue(answer["level"].endswith("QADemo"), "the open level is not QADemo: %r" % answer["level"])
+        self.assertEqual(answer["level"], "/Game/UEAgentQADemo/Maps/QADemo")
         self.assertEqual((snapshot["level"], found["level"]), (answer["level"], answer["level"]))
         self.assertEqual({actor["label"] for actor in snapshot["actors"]}, LABELS)
         self.assertEqual([(item["rule"], subject(item)) for item in found["findings"]], EXPECTED)
         self.assertEqual((found["counts"], found["rules"]), ({"actors": 6, "materials": 2}, list(FIVE)))
+        self.assertEqual(list(answer["counts_by_rule"].items()), [(name, 1) for name in FIVE])
         actors, folderless, giant, materials, flat = found["findings"]
         path = {actor["label"]: actor["path"] for actor in snapshot["actors"]}
         self.assertEqual((actors["object_path"], actors["message"], actors["details"]),
@@ -185,6 +189,10 @@ class AuditToolTests(Case):
             for item in snapshot[key]:
                 self.assertEqual(item[inner], sorted(set(item[inner])), item["path"])
         self.assertEqual(self.raw(folder, "findings.json").decode("utf-8"), core.dumps_findings(core.audit(snapshot)))
+        textures = {item["path"].rsplit("/", 1)[-1]: item["textures"] for item in snapshot["materials"]}
+        self.assertEqual(textures, {
+            "M_QA_Flat.M_QA_Flat": [],
+            "M_QA_Textured.M_QA_Textured": ["/Engine/EngineMaterials/DefaultDiffuse.DefaultDiffuse"]})
 
     def test_two_calls_give_the_same_bytes(self):
         first, second = (self.run_tool("")[1] for _ in range(2))
@@ -203,6 +211,7 @@ class RulesTests(Case):
         self.assertEqual([(item["rule"], subject(item)) for item in found["findings"]],
                          [("actor_count", "level"), ("implausible_scale", "QA_Giant")])
         self.assertEqual(found["counts"], {"actors": 6, "materials": 2})
+        self.assertEqual(list(answer["counts_by_rule"].items()), [("actor_count", 1), ("implausible_scale", 1)])
         self.assertEqual(self.raw(folder, "findings.json").decode("utf-8"),
                          core.dumps_findings(core.audit(self.load(folder, "snapshot.json"),
                                                         "implausible_scale, actor_count")))

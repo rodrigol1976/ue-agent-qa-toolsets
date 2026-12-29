@@ -115,6 +115,9 @@ class ReadmeTest(DocTest):
     def test_readme_known_limitations_lists_each_of_the_six_limits(self):
         self.check("Known limitations", groups=LIMITATIONS)
 
+    def test_readme_known_limitations_warns_that_without_a_renderer_a_material_function_texture_is_missed(self):
+        self.check("Known limitations", groups=[("-nullrhi", "material function")])
+
     def test_readme_development_names_the_local_checks(self):
         self.check("Development", [".venv", "pytest", "compileall", "UnrealEditor-Cmd"])
 

@@ -24,16 +24,26 @@ there are plausible ones built from the demo script, not read from an editor):
     to 100 on axis x, z"; details `label` then `axes`) and `material_without_texture` (material path; "material
     uses no texture"; no textures; `details.used_by`, the sorted actor paths).
   - `parse_rules(text="")` gives a tuple in the order of RULES: "" is all, spaces are trimmed, a repeat is dropped; a
-    name outside RULES raises ValueError that cites the five valid names; `audit` runs only those rules. A `rules`
-    that is not text (None, 0, a list, a boolean) raises TypeError in both, even when it looks empty.
+    name outside RULES, the empty one included (a comma left over, a text of spaces only), raises ValueError that
+    cites the five valid names; `audit` runs only those rules. A `rules` that is not text (None, 0, a list, a
+    boolean) raises TypeError in both, even when it looks empty.
   - `dumps_findings(document)` is indent 2, ASCII, one final newline; the same level gives the same bytes.
+  - `material_textures(material, used, no_rhi, dependencies, assets)`: `material` is an object path and its package
+    is the text before the first dot. With `no_rhi` false, or `used` not empty, the answer is `used` sorted and
+    without repeats, and `dependencies` and `assets` are never called. With `no_rhi` true and `used` empty, it is the
+    sorted, repeat-free `<package>.<asset>` of the textures that the material package and each package of its chain
+    of parent materials depend on; each package is read once, a `/Script/` package never, and a dependency that is
+    neither a texture nor a material (a material function) is not followed. A material that `assets` does not give
+    as a material in its own package has no registry data, and the answer is `used`.
+  - `counts_by_rule(document)` gives `{rule: number of findings}` with the keys of `document["rules"]` in its order,
+    zero included.
 Each test imports the module itself, so each fails on its own while the module does not exist.
 
-Deliberately not fixed (the contract is silent): the words of a refusal beyond the field or the five names; an empty
-name between commas or a text of spaces only in `rules`; a material that no actor cites; a material used by an
-ignored and an audited actor, whether `used_by` lists the first; the order of paths that differ only in letter case;
-an integer too large for a float in a scale; whether the input snapshot is left as it was; `rules` as a list or a
-tuple in the document.
+Deliberately not fixed (the contract is silent): the words of a refusal beyond the field or the five names; a
+material that no actor cites; a material used by an ignored and an audited actor, whether `used_by` lists the first;
+the order of paths that differ only in letter case; an integer too large for a float in a scale; whether the input
+snapshot is left as it was; `rules` as a list or a tuple in the document; the order in which `material_textures`
+reads the packages; its answer for an object path without a dot.
 Positives and near-miss negatives in similar number.
 """
 import importlib
@@ -425,6 +435,117 @@ class ByClassOrderTest(unittest.TestCase):
         self.assertEqual(list(only(written, "actor_count")[0]["details"]["by_class"]), expected)
         self.assertEqual(only(written, "actor_count")[0]["details"]["by_class"], {
             "BlockingVolume": 1, "DirectionalLight": 1, "StaticMeshActor": 2})
+
+
+def function(name):
+    """A function of the core, looked up inside each test so that a missing one fails only that test."""
+    found = getattr(api(), name, None)
+    if found is None:
+        raise AssertionError("ue_agent_qa.core.audit.%s is not written yet" % name)
+    return found
+
+
+WALL = "/Game/M/MI_Wall"
+GRAPH = {  # package: (type of its one asset, None for a package the registry does not know; packages it depends on)
+    WALL: ("material", ["/Script/Engine", "/Game/M/M_Wall", "/Game/M/M_Side", "/Game/Fn/MF_Blend", "/Game/T/T_Inst",
+                        "/Game/T/T_Shared"]),
+    "/Game/M/M_Wall": ("material", ["/Script/CoreUObject", "/Game/M/M_Base", "/Game/T/T_Wall", "/Game/T/T_Shared"]),
+    "/Game/M/M_Side": ("material", ["/Game/M/M_Base"]),
+    "/Game/M/M_Base": ("material", ["/Game/T/T_Base"]),
+    "/Game/Fn/MF_Blend": ("other", ["/Game/T/T_Fn"]),
+    **{"/Game/T/T_" + name: ("texture", []) for name in ("Inst", "Wall", "Base", "Shared", "Fn")}}
+
+
+class Registry:
+    """The asset registry as dicts; records each package asked of `dependencies` and of `assets`."""
+
+    def __init__(self, graph):
+        self.graph, self.deps_asked, self.assets_asked = graph, [], []
+
+    def dependencies(self, package):
+        self.deps_asked.append(package)
+        return list(self.graph.get(package, (None, []))[1])
+
+    def assets(self, package):
+        self.assets_asked.append(package)
+        kind = self.graph.get(package, (None, []))[0]
+        return [("%s.%s" % (package, package.rsplit("/", 1)[1]), kind)] if kind else []
+
+    def asked(self):
+        return self.deps_asked + self.assets_asked
+
+
+class MaterialTexturesTest(unittest.TestCase):
+    def ask(self, graph, package, used, no_rhi):
+        """The answer and the registry, to read what was asked of it."""
+        registry = Registry(graph)
+        material = "%s.%s" % (package, package.rsplit("/", 1)[1])
+        return function("material_textures")(material, used, no_rhi, registry.dependencies, registry.assets), registry
+
+    def test_with_a_window_and_no_getter_texture_the_answer_is_empty_and_the_registry_is_not_asked(self):
+        found, registry = self.ask(GRAPH, WALL, [], False)
+        self.assertEqual((found, registry.asked()), ([], []))
+
+    def test_getter_textures_come_sorted_and_once_with_or_without_a_window_and_the_registry_is_not_asked(self):
+        for no_rhi in (False, True):
+            with self.subTest(no_rhi=no_rhi):
+                found, registry = self.ask(GRAPH, WALL, ["/Game/T/Z.Z", "/Engine/A.A", "/Game/T/Z.Z"], no_rhi)
+                self.assertEqual((found, registry.asked()), (["/Engine/A.A", "/Game/T/Z.Z"], []))
+
+    def test_without_a_renderer_a_direct_material_gets_the_texture_its_package_depends_on(self):
+        graph = {"/Game/X/M_A": ("material", ["/Game/T/T_A"]), "/Game/T/T_A": ("texture", [])}
+        self.assertEqual(self.ask(graph, "/Game/X/M_A", [], True)[0], ["/Game/T/T_A.T_A"])
+
+    def test_without_a_renderer_an_instance_gets_the_textures_of_its_chain_of_parents_sorted_once(self):
+        self.assertEqual(self.ask(GRAPH, WALL, [], True)[0], ["/Game/T/T_Base.T_Base", "/Game/T/T_Inst.T_Inst",
+                                                              "/Game/T/T_Shared.T_Shared", "/Game/T/T_Wall.T_Wall"])
+
+    def test_a_package_reached_by_two_paths_is_read_once(self):
+        registry = self.ask(GRAPH, WALL, [], True)[1]
+        for asked in (registry.deps_asked, registry.assets_asked):
+            self.assertEqual(sorted(asked), sorted(set(asked)))
+        self.assertIn("/Game/M/M_Base", registry.deps_asked)  # parent of two materials
+        self.assertIn("/Game/T/T_Shared", registry.assets_asked)  # texture of two materials
+
+    def test_a_script_package_is_never_read(self):
+        found, registry = self.ask(GRAPH, WALL, [], True)
+        self.assertTrue(found)
+        self.assertEqual([name for name in registry.asked() if name.startswith("/Script/")], [])
+
+    def test_a_material_function_is_not_followed_so_its_texture_does_not_count(self):
+        found, registry = self.ask(GRAPH, WALL, [], True)
+        self.assertNotIn("/Game/T/T_Fn.T_Fn", found)
+        self.assertNotIn("/Game/Fn/MF_Blend", registry.deps_asked)
+        self.assertNotIn("/Game/T/T_Fn", registry.asked())
+
+    def test_a_material_without_registry_data_gives_the_getter_list(self):
+        for kind in (None, "other"):
+            with self.subTest(own_asset=kind):
+                graph = {"/Game/X/M_Dyn": (kind, ["/Game/T/T_A"]), "/Game/T/T_A": ("texture", [])}
+                self.assertEqual(self.ask(graph, "/Game/X/M_Dyn", [], True)[0], [])
+
+
+class CountsByRuleTest(unittest.TestCase):
+    def counted(self, document):
+        return list(function("counts_by_rule")(document).items())
+
+    def test_an_empty_level_counts_one_for_each_info_rule_and_zero_for_the_rest(self):
+        self.assertEqual(self.counted(audit(snap())), [("actor_count", 1), ("material_count", 1),
+                                                       ("material_without_texture", 0), ("actor_outside_folder", 0),
+                                                       ("implausible_scale", 0)])
+
+    def test_a_filtered_rule_with_no_finding_counts_zero_and_is_the_only_key(self):
+        document = audit(snap([actor("A")]), "actor_outside_folder")
+        self.assertEqual(function("counts_by_rule")(document), {"actor_outside_folder": 0})
+
+    def test_each_rule_counts_all_of_its_findings(self):
+        self.assertEqual(self.counted(audit(load("mixed_scene.json"))), [
+            ("actor_count", 1), ("material_count", 1), ("material_without_texture", 1), ("actor_outside_folder", 2),
+            ("implausible_scale", 2)])
+
+    def test_the_keys_follow_the_rules_of_the_document_and_not_the_order_of_the_findings(self):
+        document = audit(load("mixed_scene.json"), "implausible_scale, material_count")
+        self.assertEqual(self.counted(document), [("material_count", 1), ("implausible_scale", 2)])
 
 
 if __name__ == "__main__":
