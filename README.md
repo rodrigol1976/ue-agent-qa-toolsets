@@ -128,7 +128,6 @@ The toolset `SceneAuditTools` audits the level open in the editor against the sc
 - Editing the pull request description does not run the pre-validation again; it runs on every push to the pull request.
 - A pull request description larger than about 128 KiB exceeds the runner's limit for an environment variable, and the validator step fails.
 - The capture uses the game view of the active viewport, so with more than one viewport open, only the active one is captured.
-- The files of a pull request are read after the pull request is found by its commit; if a push arrives between the two reads, the label decision and the note about the files the pre-validation relies on use the newer files with the result of the earlier commit, and the run of the next push decides again.
 - Without a renderer (the editor opened with `-nullrhi`), the textures of a material come from the asset registry, and a texture used only by a material function is not listed, so the material-without-texture rule can warn more than it should. In that mode only hard package references count.
 - The test report covers only the last run started through the native `RunTests` tool; a run started another way, such as from the console, comes back as `no_results`.
 - The label of `report_last_run` comes back as `label` in the answer and is not stored, neither in `report.json` and `junit.xml` nor anywhere else, so the caller has to keep the label with its report.
