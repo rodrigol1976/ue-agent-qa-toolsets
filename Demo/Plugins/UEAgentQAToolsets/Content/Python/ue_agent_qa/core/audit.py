@@ -3,7 +3,8 @@
 ``validate_snapshot`` checks the snapshot the editor collects, ``parse_rules`` turns the ``rules`` text into
 the rules to run, ``audit`` applies them and gives the document of ``findings.json``, and ``dumps_findings``
 gives its text. Actors of an ignored class, matched by the exact class name, and the materials only they use
-are left out of the counts and of every rule. The same level gives the same bytes.
+are left out of the counts and of every rule. The same level gives the same bytes. ``counts_by_rule`` counts
+the findings of each rule that ran, and ``material_textures`` gives the textures of a material for the snapshot.
 """
 import json
 import math
@@ -27,7 +28,8 @@ def validate_snapshot(snapshot):
     """
     _check(isinstance(snapshot, dict), "the snapshot", "an object")
     _check(snapshot.get("schema") == SNAPSHOT_SCHEMA, "schema", repr(SNAPSHOT_SCHEMA))
-    _check(snapshot.get("schema_version") == SCHEMA_VERSION, "schema_version", str(SCHEMA_VERSION))
+    version = snapshot.get("schema_version")
+    _check(type(version) is int and version == SCHEMA_VERSION, "schema_version", "the integer %d" % SCHEMA_VERSION)
     _check(isinstance(snapshot.get("level"), str), "level", "text")
     for key in ("actors", "materials"):
         items = snapshot.get(key)
@@ -49,8 +51,11 @@ def parse_rules(text=""):
     """The rules to run, in the order of ``RULES``: ``""`` is all, spaces are trimmed and a repeat is dropped.
 
     Raises:
+        TypeError: ``text`` is not a string.
         ValueError: a name is not in ``RULES``; the message cites the five valid names.
     """
+    if not isinstance(text, str):
+        raise TypeError("rules must be str, got %s" % type(text).__name__)
     names = {name.strip() for name in text.split(",")} if text else set(RULES)
     unknown = sorted(names.difference(RULES))
     if unknown:
@@ -62,6 +67,7 @@ def audit(snapshot, rules=""):
     """Document of ``findings.json``: findings of the chosen rules by rule and then object path, counts always.
 
     Raises:
+        TypeError: ``rules`` is not a string.
         ValueError: the snapshot is not valid (see ``validate_snapshot``) or a rule name is unknown (see
             ``parse_rules``); no partial document is returned.
     """
@@ -99,6 +105,38 @@ def audit(snapshot, rules=""):
 def dumps_findings(document):
     """Text of ``findings.json``: indented by 2, ASCII only, one final newline."""
     return json.dumps(document, indent=2, ensure_ascii=True) + "\n"
+
+
+def counts_by_rule(document):
+    """``{rule: number of findings}`` for the rules that ran in ``document``, in their order, zero included."""
+    counts = dict.fromkeys(document["rules"], 0)
+    for finding in document["findings"]:
+        counts[finding["rule"]] += 1
+    return counts
+
+
+def material_textures(material, used, no_rhi, dependencies, assets):
+    """Textures of ``material``, an object path whose package is the text before the first dot, sorted and once.
+
+    ``used``, the getter list, when ``no_rhi`` is false or ``used`` is not empty (the registry is not asked) or when
+    ``assets`` does not give the material as a material of its own package. Otherwise the ``"texture"`` assets of
+    the packages that ``dependencies`` gives for the material package and, following only ``"material"`` ones, for
+    its chain of parents; each package is read once, a ``/Script/`` one never.
+    """
+    package = material.split(".")[0]
+    if not no_rhi or used or (material, "material") not in assets(package):
+        return sorted(set(used))
+    found, seen, pending = set(), {package}, [package]
+    while pending:
+        for dependency in dependencies(pending.pop()):
+            if dependency in seen or dependency.startswith("/Script/"):
+                continue
+            seen.add(dependency)
+            pairs = assets(dependency)
+            found.update(path for path, kind in pairs if kind == "texture")
+            if any(kind == "material" for _, kind in pairs):
+                pending.append(dependency)
+    return sorted(found)
 
 
 def _check(ok, field, expected):

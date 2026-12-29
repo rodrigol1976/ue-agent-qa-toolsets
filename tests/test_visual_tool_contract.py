@@ -140,10 +140,11 @@ class DocstringAndAccessTest(Case):
 
 
 class RegistrationTest(Case):
-    def test_init_registers_the_visual_class_then_the_test_report_class_and_nothing_else(self):
+    def test_init_registers_the_visual_then_the_test_report_then_the_audit_class_and_nothing_else(self):
         tree = self.tree("toolsets", "__init__.py")
         calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and ast.unparse(n.func) == "Registration"]
-        self.assertEqual([[ast.unparse(e) for e in c.args[0].elts] for c in calls], [[CLASS, "TestReportTools"]])
+        self.assertEqual([[ast.unparse(e) for e in c.args[0].elts] for c in calls],
+                         [[CLASS, "TestReportTools", "SceneAuditTools"]])
         imports = [(n.module or "", [a.name for a in n.names]) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)]
         self.assertTrue(any(m.endswith("visual") and CLASS in names for m, names in imports), imports)
 
