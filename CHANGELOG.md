@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows
 - Test report: the pure module `core.report` (the stable `report.json` v1, the `junit.xml` and the pure comparison of two runs) and the toolset `TestReportTools`. `report_last_run(label="")` [access: READ] reads the last run only through the native `GetTestResults` tool and writes `report.json` and `junit.xml`, the same bytes for the same run. `compare_reports(base_report_id, head_report_id)` [access: READ] writes `compare-<base>.json` with `counts` and the eight lists, and refuses an invalid id, an absent report or a report of another schema or version without writing anything. The label comes back as `label` in the answer and is not stored.
 - Scene audit: the pure module `core.audit` (the snapshot v1, five rules, findings with the object path and deterministic text) and the toolset `SceneAuditTools`. `audit_current_level(rules="")` [access: READ] audits the level open in the editor with getters only and writes `snapshot.json` and `findings.json`, the same bytes for the same level, and fails if the dirty packages change.
 
+### Fixed
+
+- The pre-validation comment checks again that the head of the pull request is the commit it reports on after reading the files of the pull request; when the head moved, the run changes neither the label nor the comment, and the run of the new head decides.
+- When reading the metadata of the opened artifact file fails, the descriptor is closed before the run writes the comment that the result could not be read.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added
